@@ -1,106 +1,103 @@
-package com.example.ntuschedule // ⭐记得改包名
+package com.example.ntuschedule
 
+import android.app.Application
 import android.content.Context
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
+import android.widget.Toast
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.edit
+import com.example.ntuschedule.portal.LoginVault
+import java.time.LocalDate
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.channels.Channel
 
-object CourseRepository {
-    private var dao: AppDao? = null
-    private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+class ScheduleApp : Application() {
+    val repo by lazy { CourseRepository(this) }
+    override fun onCreate() {
+        super.onCreate()
+        repo.start()
+    }
+}
 
-    private val initialized get() = dao != null
-    private fun requireDao(): AppDao = dao ?: error("CourseRepository 未初始化，请先调用 init(context)")
+class CourseRepository(private val context: Context) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val dao = AppDatabase.open(context).appDao()
+    val vault = LoginVault(context)
+    private val store = context.dataStore
+    val data = combine(dao.profiles().filter { it.isNotEmpty() }, dao.courses(), store.data) { profiles, all, prefs ->
+        ScheduleData(profiles, all, prefs)
+    }.stateIn(scope, SharingStarted.Eagerly, null)
 
-    private val _profiles = MutableStateFlow<List<ScheduleProfile>>(emptyList())
-    val profiles: StateFlow<List<ScheduleProfile>> = _profiles
+    fun start() {
+        write {
+            dao.initialize()
+            store.edit { prefs ->
+                if (prefs[Prefs.start] == null) {
+                    val today = LocalDate.now()
+                    prefs[Prefs.start] = (AcademicTerm.at(today).knownMonday ?: today.monday()).pickerMillis()
+                }
+            }
+            vault.initialize()
+        }
+    }
 
-    private val _currentProfileId = MutableStateFlow("")
-    val currentProfileId: StateFlow<String> = _currentProfileId
-
-    private val _allCourses = MutableStateFlow<List<Course>>(emptyList())
-    val allCourses: StateFlow<List<Course>> = _allCourses
-
-    // App 启动时调用，初始化数据库并拉取数据
-    fun init(context: Context) {
-        if (initialized) return // 防止重复初始化
-        dao = AppDatabase.getDatabase(context).appDao()
-        val d = requireDao()
-
-        // 监听并拉取所有课表配置
-        coroutineScope.launch {
-            d.getProfiles().collect { list ->
-                if (list.isEmpty()) {
-                    // 如果刚下载 App 一个课表都没有，自动建一个
-                    val defaultProfile = ScheduleProfile(name = "我的课表")
-                    d.insertProfile(defaultProfile)
-                    // 立即更新状态，不等下一轮 collect
-                    _profiles.value = listOf(defaultProfile)
-                    _currentProfileId.value = defaultProfile.id
-                } else {
-                    _profiles.value = list
-                    // 如果当前没选课表或当前课表已被删除，默认选第一个
-                    if (_currentProfileId.value.isEmpty() || list.none { it.id == _currentProfileId.value }) {
-                        _currentProfileId.value = list.first().id
-                    }
+    // Keep quick slider changes and subsequent saves in the order the user made them.
+    private val writes = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+    init {
+        scope.launch {
+            for (action in writes) try {
+                action()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, "保存失败，请检查存储空间后重试", Toast.LENGTH_LONG).show()
                 }
             }
         }
+    }
 
-        // 监听并拉取所有具体课程数据
-        coroutineScope.launch {
-            d.getCourses().collect { list ->
-                _allCourses.value = list
+    fun write(block: suspend () -> Unit) {
+        check(writes.trySend(block).isSuccess)
+    }
+
+    fun changeSubject(course: Course, label: String, color: Int?) = write {
+        if (color != null) dao.recolor(course.profileId, course.name, color)
+        store.edit { it.setShortName(course.profileId, course.name, label) }
+    }
+
+    fun edit(change: (MutablePreferences) -> Unit) = write { store.edit { change(it) } }
+
+    internal suspend fun restore(archive: ScheduleBackup, name: String, appearance: Boolean) {
+        val profile = ScheduleProfile(name = name.trim())
+        require(profile.name.isNotBlank())
+        withContext(Dispatchers.IO + NonCancellable) {
+            dao.insertCopy(profile, archive.courses)
+            try {
+                store.edit { archive.applyTo(it, profile.id, appearance) }
+            } catch (error: Exception) {
+                // Only remove the new copy if its profile settings could not be saved.
+                dao.delete(profile.id)
+                throw error
             }
         }
     }
 
-    // --- 以下操作直接写入数据库，数据永不丢失 ---
-    fun addProfile(name: String) {
-        coroutineScope.launch {
-            val d = requireDao()
-            val newProfile = ScheduleProfile(name = name)
-            d.insertProfile(newProfile)
-            _currentProfileId.value = newProfile.id
-        }
+    fun newProfile(name: String) = write {
+        val profile = ScheduleProfile(name = name)
+        dao.insert(profile)
+        store.edit { it[Prefs.selected] = profile.id }
     }
 
-    fun renameProfile(id: String, newName: String) {
-        coroutineScope.launch {
-            requireDao().updateProfileName(id, newName)
-        }
-    }
-
-    fun deleteProfile(id: String) {
-        if (_profiles.value.size <= 1) return
-        coroutineScope.launch {
-            val d = requireDao()
-            d.deleteProfile(id)
-            d.deleteCoursesByProfileId(id) // 课表删了，里面的课也要删干净
-        }
-    }
-
-    fun switchProfile(id: String) {
-        _currentProfileId.value = id
-    }
-
-    // 导入新课表写入数据库
-    fun importCoursesToCurrentProfile(newCourses: List<Course>, isOverwrite: Boolean) {
-        val curId = _currentProfileId.value
-        if (curId.isEmpty() || !initialized) return
-        // 把新课程绑上当前课表的ID，并且把课程ID设为0让Room自动生成主键
-        val coursesToInsert = newCourses.map { it.copy(profileId = curId, id = 0) }
-
-        coroutineScope.launch {
-            val d = requireDao()
-            if (isOverwrite) {
-                d.overwriteCourses(curId, coursesToInsert)
-            } else {
-                d.insertCourses(coursesToInsert)
-            }
+    fun deleteProfile(id: String) = write {
+        dao.delete(id)
+        if (!dao.exists(id)) store.edit {
+            it.remove(Prefs.startFor(id))
+            it.remove(Prefs.movesFor(id))
+            it.remove(Prefs.layoutFor(id))
+            it.remove(Prefs.bellsFor(id))
+            it.remove(Prefs.nicknamesFor(id))
+            if (it[Prefs.selected] == id) it.remove(Prefs.selected)
         }
     }
 }

@@ -1,447 +1,396 @@
 package com.example.ntuschedule
 
-import android.annotation.SuppressLint
-import android.webkit.JavascriptInterface
-import android.webkit.JsResult
-import android.webkit.WebChromeClient
+import androidx.activity.compose.LocalActivity
+import android.content.Context
+import android.net.Uri
+import android.view.WindowManager
 import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.webkit.CookieManager
+import android.webkit.WebStorage
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import java.lang.ref.WeakReference
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ntuschedule.portal.*
+import java.time.LocalDate
+import kotlinx.coroutines.*
 
-@SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
-@OptIn(ExperimentalMaterial3Api::class)
+// Only parsed timetable fields survive rotation. Never put credentials or raw web documents in a Bundle.
+internal class ImportDraft : ViewModel() {
+    val preview = mutableStateOf<ParsedSchedule?>(null)
+    val source = mutableStateOf("")
+}
+
 @Composable
-fun LoginScreen(onBack: () -> Unit, onLoginSuccess: (String) -> Unit) {
+fun LoginScreen(back: () -> Unit) {
+    val data = LocalSchedule.current
+    val repo = LocalRepo.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val inferred = remember { AcademicTerm.at(LocalDate.now()) }
+    var year by rememberSaveable { mutableIntStateOf(inferred.year) }
+    var semester by rememberSaveable { mutableIntStateOf(inferred.semester) }
+    var start by rememberSaveable { mutableLongStateOf(data.calendar.term.start.pickerMillis()) }
+    var dateChosen by rememberSaveable { mutableStateOf(false) }
+    val term = AcademicTerm(year, semester)
+    var browsing by rememberSaveable { mutableStateOf(false) }
+    var datePicker by remember { mutableStateOf(false) }
+    var yearPicker by remember { mutableStateOf(false) }
+    val draft = viewModel<ImportDraft>()
+    var preview by draft.preview
+    var confirmOverwrite by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var source by draft.source
 
-    val savedId by PreferencesManager.getUserId(context).collectAsState(initial = "")
-    val savedPwd by PreferencesManager.getPassword(context).collectAsState(initial = "")
-
-    var stuId by remember(savedId) { mutableStateOf(savedId) }
-    var password by remember(savedPwd) { mutableStateOf(savedPwd) }
-
-    var isCrawling by remember { mutableStateOf(false) }
-    var progressText by remember { mutableStateOf("准备就绪") }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-
-    // 手动接管模式标记
-    var isManualMode by remember { mutableStateOf(false) }
-
-    // ⭐ 学年 / 学期选项
-    data class YearOption(val value: String, val label: String)
-    data class SemesterOption(val value: String, val label: String)
-
-    val yearOptions = remember {
-        val now = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-        ((now - 5)..(now + 5)).map { y -> YearOption(y.toString(), "$y-${y + 1}") }
+    fun parse(label: String, input: () -> String) {
+        if (busy || preview != null) return
+        busy = true
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { CourseParser.parse(input()) }
+                if (result.courses.isEmpty()) error = "未识别出有效课程，请核对学期和课表内容。原课表已保留。"
+                else {
+                    source = label
+                    if (!dateChosen && result.firstMonday != null && data.calendar.courses.isEmpty() &&
+                        data.customStart(data.current.id) == null) {
+                        start = result.firstMonday.pickerMillis()
+                    }
+                    preview = result
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error = "无法读取课表，请使用完整的教务系统课表网页或 JSON 文件（不超过 4 MB）。"
+            } finally { busy = false }
+        }
     }
-    val semesterOptions = listOf(
-        SemesterOption("3", "第一学期"),
-        SemesterOption("12", "第二学期")
-    )
-
-    // ⭐ 纯系统时间推断，不记用户选择：8月后=第一学期(学年=今年)，1月=第一学期(学年=去年)，2-7月=第二学期(学年=去年)
-    val (smartYear, smartSemester) = remember {
-        val cal = java.util.Calendar.getInstance()
-        val month = cal.get(java.util.Calendar.MONTH) + 1
-        val year = cal.get(java.util.Calendar.YEAR)
-        when {
-            month >= 8 -> year.toString() to "3"
-            month == 1 -> (year - 1).toString() to "3"
-            else -> (year - 1).toString() to "12"
+    val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) parse("本地文件") { readLocalFile(context, uri) }
+    }
+    fun save(result: ParsedSchedule, overwrite: Boolean) {
+        if (busy || overwrite && !result.canReplace) return
+        busy = true
+        val id = data.current.id
+        scope.launch {
+            try {
+                val count = repo.dao.importCourses(id, result.courses, overwrite)
+                if (start != data.calendar.term.start.pickerMillis()) {
+                    repo.edit { it[Prefs.startFor(id)] = start }
+                }
+                Toast.makeText(context, if (count == 0) "课程均已存在" else "已导入 $count 条课程记录", Toast.LENGTH_SHORT).show()
+                preview = null
+                back()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                error = "未能保存，请检查可用空间后重试。"
+            } finally { busy = false }
         }
     }
 
-    var selectedYear by remember { mutableStateOf(smartYear) }
-    var selectedSemester by remember { mutableStateOf(smartSemester) }
-    var showYearDialog by remember { mutableStateOf(false) }
-    var showSemesterDialog by remember { mutableStateOf(false) }
-
-    // JS 字符串安全转义，防止引号/反斜杠/换行破坏语法
-    fun String.escapeForJs(): String {
-        val sb = StringBuilder(this.length + 8)
-        for (ch in this) {
-            when (ch) {
-                '\\' -> sb.append("\\\\")
-                '\'' -> sb.append("\\'")
-                '\n' -> sb.append("\\n")
-                '\r' -> sb.append("\\r")
-                '\t' -> sb.append("\\t")
-                else -> sb.append(ch)
-            }
-        }
-        return sb.toString()
-    }
-
-    BackHandler(enabled = isCrawling) {
-        if (webViewRef?.canGoBack() == true) {
-            webViewRef?.goBack()
+    Box(Modifier.fillMaxSize()) {
+        if (browsing) {
+            PortalScreen(term, onClose = { browsing = false }, onPayload = { payload, fromPage ->
+                val label = if (fromPage) "网页当前课表 · 请核对网页所选学期" else "${term.yearLabel} 学年 · ${term.semesterLabel}"
+                parse(label) { payload }
+            })
         } else {
-            isCrawling = false
-            isManualMode = false // 退出时重置
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(if (isCrawling) "教务系统直连" else "智能导入") },
-                navigationIcon = {
-                    IconButton(onClick = {
-                        if (isCrawling) {
-                            isCrawling = false
-                            isManualMode = false
-                        } else onBack()
-                    }) {
-                        Icon(if (isCrawling) Icons.Default.Close else Icons.Default.ArrowBack, "返回")
+            Page("导入课表", back) {
+                Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(28.dp))
+                    .padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("南通大学", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("在学校页面完成登录和多因子认证后，自动查询所选学期的课程。",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
+                    CalendarArt(Modifier.size(90.dp))
                 }
-            )
-        }
-    ) { padding ->
-        Box(modifier = Modifier.padding(padding).fillMaxSize()) {
-
-            if (!isCrawling) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text("教务系统自动登录", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text("遇卡顿会自动暂停，支持手动接管", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-                    Spacer(modifier = Modifier.height(48.dp))
-
-                    OutlinedTextField(
-                        value = stuId,
-                        onValueChange = { stuId = it },
-                        label = { Text("学号") },
-                        leadingIcon = { Icon(Icons.Default.AccountCircle, null) },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text("密码") },
-                        leadingIcon = { Icon(Icons.Default.Lock, null) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // ⭐ 学年选择（OutlinedTextField 风格，透明遮罩捕获点击）
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        OutlinedTextField(
-                            value = yearOptions.find { it.value == selectedYear }?.label ?: "",
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("学年") },
-                            trailingIcon = { Text("▾", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
-                        Box(modifier = Modifier.matchParentSize().clickable { showYearDialog = true })
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // ⭐ 学期选择（OutlinedTextField 风格，透明遮罩捕获点击）
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        OutlinedTextField(
-                            value = semesterOptions.find { it.value == selectedSemester }?.label ?: "",
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("学期") },
-                            trailingIcon = { Text("▾", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
-                        )
-                        Box(modifier = Modifier.matchParentSize().clickable { showSemesterDialog = true })
-                    }
-
-                    Spacer(modifier = Modifier.height(32.dp))
-
-                    Button(
-                        onClick = {
-                            scope.launch { PreferencesManager.saveCredentials(context, stuId, password) }
-                            isCrawling = true
-                            isManualMode = false
-                            progressText = "正在加载教务系统..."
-                        },
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                        enabled = stuId.isNotBlank() && password.isNotBlank()
-                    ) {
-                        Text("一键智能导入", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            else {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    // 顶部状态栏：根据是否进入手动模式改变颜色和文字
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                if (isManualMode) MaterialTheme.colorScheme.errorContainer
-                                else MaterialTheme.colorScheme.primaryContainer
-                            )
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (!isManualMode) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Spacer(modifier = Modifier.width(12.dp))
-                        }
-                        Text(
-                            text = progressText,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isManualMode) MaterialTheme.colorScheme.onErrorContainer
-                            else MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    AndroidView(
-                        factory = { ctx ->
-                            WebView(ctx).apply {
-                                webViewRef = this
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.useWideViewPort = true
-                                settings.loadWithOverviewMode = true
-
-                                webChromeClient = object : WebChromeClient() {
-                                    override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
-                                        post { Toast.makeText(context, "网页提示: $message", Toast.LENGTH_LONG).show() }
-                                        result?.confirm()
-                                        return true
-                                    }
-                                }
-
-                                addJavascriptInterface(object : Any() {
-                                    @JavascriptInterface
-                                    fun processHTML(html: String) {
-                                        post {
-                                            isCrawling = false
-                                            isManualMode = false
-                                            onLoginSuccess(html)
-                                        }
-                                    }
-                                }, "HTMLOUT")
-
-                                webViewClient = object : WebViewClient() {
-                                    override fun onPageFinished(view: WebView, url: String) {
-                                        val safeUrl = url
-
-                                        if (safeUrl.contains("xskbcx_cxXskbcxIndex")) {
-                                            progressText = "正在切换学年学期并查询课表..."
-                                            val js = """
-                                                javascript:(function() {
-                                                    var xnm = document.getElementById('xnm');
-                                                    var xqm = document.getElementById('xqm');
-                                                    var btn = document.getElementById('search_go');
-                                                    if (xnm) {
-                                                        xnm.value = '${selectedYear.escapeForJs()}';
-                                                        xnm.dispatchEvent(new Event('change', { bubbles: true }));
-                                                    }
-                                                    if (xqm) {
-                                                        xqm.value = '${selectedSemester.escapeForJs()}';
-                                                        xqm.dispatchEvent(new Event('change', { bubbles: true }));
-                                                    }
-                                                    setTimeout(function() {
-                                                        if (btn) btn.click();
-                                                        setTimeout(function() {
-                                                            window.HTMLOUT.processHTML(document.documentElement.outerHTML);
-                                                        }, 3000);
-                                                    }, 600);
-                                                })();
-                                            """.trimIndent()
-                                            view.evaluateJavascript(js, null)
-                                        }
-                                        else if (safeUrl.contains("index") || safeUrl.contains("main") || safeUrl.contains("initMenu")) {
-                                            progressText = "登录成功！正在跳转到课表页..."
-                                            view.loadUrl("https://tdjw.ntu.edu.cn/jwglxt/kbcx/xskbcx_cxXskbcxIndex.html?gnmkdm=N253508&layout=default")
-                                        }
-                                        else if (safeUrl.contains("login") || safeUrl.endsWith("jwglxt/")) {
-                                            // 如果已经进入手动模式，就不再注入JS，完全交给你操作
-                                            if (isManualMode) return
-
-                                            progressText = "尝试自动登录中 (如卡住请手动操作)..."
-
-                                            // ⭐ 注入完美版的 JS 脚本
-                                            val js = """
-                                                javascript:(function() {
-                                                    // 延迟0.5秒执行，等待网页底层框架加载完毕
-                                                    setTimeout(function() {
-                                                        var u = document.getElementById('yhm') || document.querySelector('input[type="text"]');
-                                                        var p = document.getElementById('mm') || document.querySelector('input[type="password"]');
-
-                                                        if(u && p) {
-                                                            u.value = '${stuId.escapeForJs()}';
-                                                            p.value = '${password.escapeForJs()}';
-                                                            
-                                                            // 触发事件，让教务系统的 Vue/jQuery 知道我们填了密码
-                                                            u.dispatchEvent(new Event('input', { bubbles: true }));
-                                                            p.dispatchEvent(new Event('input', { bubbles: true }));
-                                                            u.dispatchEvent(new Event('change', { bubbles: true }));
-                                                            p.dispatchEvent(new Event('change', { bubbles: true }));
-                                                            
-                                                            // 等待1秒让登录按钮的状态激活，然后点击
-                                                            setTimeout(function() {
-                                                                try {
-                                                                    // 🎯 直接通过 ID 精准定位移动端按钮
-                                                                    var btn = document.getElementById('login_submit') 
-                                                                           || document.querySelector('.btn_login')
-                                                                           || document.getElementById('dl');
-                                                                    
-                                                                    if(btn) {
-                                                                        btn.click();
-                                                                    } else {
-                                                                        console.log("未找到登录按钮");
-                                                                    }
-                                                                } catch(e) { console.log(e); }
-                                                            }, 1000);
-                                                        }
-                                                    }, 500);
-                                                })();
-                                            """.trimIndent()
-                                            view.evaluateJavascript(js, null)
-
-                                            // 5秒超时监控 — 使用 WeakReference 避免生命周期问题
-                                            val weakRef = java.lang.ref.WeakReference(webViewRef)
-                                            scope.launch {
-                                                delay(5000)
-                                                if (!isCrawling) return@launch
-                                                val wv = weakRef.get()
-                                                val currentUrl = wv?.url
-                                                if (currentUrl?.contains("login") == true || currentUrl?.endsWith("jwglxt/") == true) {
-                                                    isManualMode = true
-                                                    progressText = "自动点击失败，请您手动点击【登录】按钮！"
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                loadUrl("https://tdjw.ntu.edu.cn/jwglxt/")
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                SectionTitle("导入到「${data.current.name}」")
+                SettingRow(Icons.Rounded.School, "${term.yearLabel} 学年", index = 0, count = 2,
+                    onClick = { yearPicker = true })
+                SettingRow(Icons.Rounded.DateRange, "第一周的周一", start.pickerDate().toString(), 1, 2,
+                    onClick = { datePicker = true })
+                Spacer(Modifier.height(4.dp))
+                Segment("第一学期", "第二学期", semester == 12, Modifier.fillMaxWidth()) { semester = if (it) 12 else 3 }
+                SectionTitle("登录选项")
+                AccountSettings()
+                Spacer(Modifier.height(18.dp))
+                ActionButton("前往统一身份认证", Icons.Rounded.Lock, !busy) { browsing = true }
+                TextButton(onClick = { file.launch(arrayOf("text/html", "application/json", "text/plain", "application/xhtml+xml")) },
+                    modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Icon(Icons.Rounded.FolderOpen, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("从 HTML 或 JSON 文件导入")
                 }
             }
         }
+        if (busy) LoadingIndicator(Modifier.align(Alignment.Center))
     }
-
-    // ⭐ 学年弹窗
-    if (showYearDialog) {
-        AlertDialog(
-            onDismissRequest = { showYearDialog = false },
-            title = { Text("选择学年", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    yearOptions.forEach { option ->
-                        val isSelected = option.value == selectedYear
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                selectedYear = option.value
-                                showYearDialog = false
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    option.label,
-                                    fontSize = 16.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
-                                if (isSelected) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    Text("✓", fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                        }
+    if (yearPicker) Sheet({ yearPicker = false }) {
+        SheetTitle("选择学年")
+        val years = (inferred.year + 3 downTo inferred.year - 5).toList()
+        years.forEachIndexed { i, y ->
+            SettingRow(Icons.Rounded.DateRange, "$y–${y + 1}", index = i, count = years.size, active = y == year,
+                onClick = { year = y; yearPicker = false }) {
+                if (y == year) Icon(Icons.Rounded.Check, null)
+            }
+        }
+    }
+    preview?.let { result ->
+        Sheet({ if (!busy) preview = null }) {
+            SheetTitle("核对课程")
+            Text("${result.subjects} 门课程 · ${result.courses.size} 条记录", style = MaterialTheme.typography.titleLarge)
+            Hint("$source\n导入到「${data.current.name}」 · ${start.pickerDate()} 开学")
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val reported = result.firstMonday
+                val origin = if (source == "本地文件") "文件" else "教务系统"
+                if (reported != null && reported != start.pickerDate()) {
+                    TextButton(onClick = { start = reported.pickerMillis(); dateChosen = true }) { Text("使用${origin}日期 $reported") }
+                } else if (reported != null) {
+                    Hint("开学日期与${origin}一致")
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { datePicker = true }) { Text("修改开学日期") }
+            }
+            val regular = result.courses.count { !it.unscheduled }
+            Hint("已排课 $regular 条 · 实践课 ${result.courses.size - regular} 条")
+            if (regular == 0) {
+                Text("只识别到时间待定的课程，未读到周表格子。请确认学期后重新查询，或仅追加这些课程。不能覆盖原课表。",
+                    color = MaterialTheme.colorScheme.error)
+            }
+            if (result.skipped > 0) {
+                Text("有 ${result.skipped} 条记录缺少有效的课程名、节次或周次。本次只允许追加，请核对后补充。",
+                    color = MaterialTheme.colorScheme.error)
+            }
+            Column(Modifier.fillMaxWidth().heightIn(max = 290.dp).verticalScroll(rememberScrollState())
+                .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(20.dp)).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                result.courses.forEach { c ->
+                    Column {
+                        Text(c.title, fontWeight = FontWeight.SemiBold)
+                        Hint((if (c.unscheduled) "实践课 · 时间待定" else "周${"一二三四五六日"[c.dayOfWeek - 1]}  ${c.periodLabel}") +
+                            " · ${c.weekNumbers().weekLabel()}\n${c.room} · ${c.teacher}")
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { showYearDialog = false }) { Text("取消") } }
-        )
-    }
-
-    // ⭐ 学期弹窗
-    if (showSemesterDialog) {
-        AlertDialog(
-            onDismissRequest = { showSemesterDialog = false },
-            title = { Text("选择学期", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    semesterOptions.forEach { option ->
-                        val isSelected = option.value == selectedSemester
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                selectedSemester = option.value
-                                showSemesterDialog = false
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    option.label,
-                                    fontSize = 16.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
-                                if (isSelected) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    Text("✓", fontSize = 18.sp, color = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                        }
-                    }
+            }
+            Spacer(Modifier.height(8.dp))
+            val empty = data.calendar.courses.isEmpty()
+            ActionButton(if (empty) "确认导入" else "追加并跳过重复课程", Icons.Rounded.Check, !busy) { save(result, false) }
+            if (!empty && result.canReplace) TextButton(onClick = { confirmOverwrite = true }, enabled = !busy,
+                modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text("覆盖当前课表的 ${data.calendar.courses.size} 条记录", color = MaterialTheme.colorScheme.error)
+            }
+        }
+        if (confirmOverwrite) AlertDialog(onDismissRequest = { confirmOverwrite = false },
+            title = { Text("覆盖当前课表？") },
+            text = { Text("「${data.current.name}」中原有的 ${data.calendar.courses.size} 条课程记录会被替换为本次导入的 ${result.courses.size} 条。其他课表不受影响。") },
+            confirmButton = {
+                TextButton(onClick = { confirmOverwrite = false; save(result, true) }, enabled = !busy) {
+                    Text("确认覆盖", color = MaterialTheme.colorScheme.error)
                 }
             },
-            confirmButton = { TextButton(onClick = { showSemesterDialog = false }) { Text("取消") } }
-        )
+            dismissButton = { TextButton(onClick = { confirmOverwrite = false }) { Text("取消") } })
+    }
+    if (datePicker) CalendarDialog("第一周的周一", start.pickerDate(), mondayOnly = true, close = { datePicker = false }) {
+        start = it.pickerMillis()
+        dateChosen = true
+        datePicker = false
+    }
+    error?.let { message ->
+        AlertDialog(onDismissRequest = { error = null }, title = { Text("导入未完成") }, text = { Text(message) },
+            confirmButton = { TextButton(onClick = { error = null }) { Text("知道了") } })
+    }
+}
+
+internal fun readLocalFile(context: Context, uri: Uri): String {
+    require(uri.scheme == "content")
+    return requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+        val buffer = ByteArray(8192)
+        val data = java.io.ByteArrayOutputStream()
+        while (true) {
+            val length = input.read(buffer)
+            if (length < 0) break
+            require(data.size() + length <= 4 * 1024 * 1024)
+            data.write(buffer, 0, length)
+        }
+        data.toString("UTF-8")
+    }
+}
+
+@Composable
+private fun PortalScreen(term: AcademicTerm, onClose: () -> Unit, onPayload: (String, Boolean) -> Unit) {
+    val repo = LocalRepo.current
+    val activity = requireNotNull(LocalActivity.current)
+    var view by remember { mutableStateOf<WebView?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var desktop by rememberSaveable { mutableStateOf(false) }
+    var status by remember(attempt) { mutableStateOf(PortalStatus()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> view?.onResume()
+                Lifecycle.Event.ON_PAUSE -> view?.onPause()
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val latest by rememberUpdatedState(onPayload)
+    val client = remember(attempt) { PortalClient(term, repo.vault, { status = it }, { payload, page -> latest(payload, page) }) }
+    val failed = status.stage == Stage.ERROR
+    DisposableEffect(Unit) {
+        val window = activity.window
+        val flag = WindowManager.LayoutParams.FLAG_SECURE
+        val secure = window.attributes.flags and flag != 0
+        window.addFlags(flag)
+        onDispose { if (!secure) window.clearFlags(flag) }
+    }
+    BackHandler { onClose() }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+        Row(Modifier.padding(end = 8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "关闭认证") }
+            Column(Modifier.weight(1f)) {
+                Text(status.host, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+                AnimatedContent(status.hint) { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+            if (!status.canRead && status.stage != Stage.QUERY) {
+                TextButton(onClick = { desktop = !desktop; attempt++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text(if (desktop) "切换手机版" else "切换电脑版", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+            if (status.stage == Stage.QUERY || status.stage == Stage.OPENING) LoadingIndicator(Modifier.size(32.dp))
+            else IconButton(onClick = { status = PortalStatus(); attempt++ }) { Icon(Icons.Rounded.Refresh, "重新连接") }
+        }
+        Spacer(Modifier.height(6.dp))
+        if (failed) Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            ActionButton("重新连接", Icons.Rounded.Refresh) { status = PortalStatus(); attempt++ }
+        } else {
+            key(attempt) {
+                AndroidView(factory = { ctx ->
+                    PortalViewport(ctx).apply {
+                        view = browser
+                        whenReady { client.attach(it, desktop) }
+                    }
+                }, modifier = Modifier.fillMaxWidth().weight(1f), onRelease = { viewport ->
+                    client.dispose()
+                    if (view === viewport.browser) view = null
+                    viewport.release()
+                })
+            }
+            if (status.canRead) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = { view?.let(client::openTimetable) }) { Text("打开课表页") }
+                TextButton(onClick = { view?.let { client.query(it, false) } },
+                    enabled = status.stage != Stage.QUERY) { Text("重新查询") }
+                Button(onClick = { view?.let { client.query(it) } }) { Text("读取本页") }
+            }
+        }
+    }
+}
+
+@Composable
+fun AccountSettings(showSession: Boolean = false) {
+    val vault = LocalRepo.current.vault
+    val status by vault.status.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var show by remember { mutableStateOf(false) }
+    var resetSession by remember { mutableStateOf(false) }
+    val summary = when (status) {
+        LoginStatus.EMPTY -> "未开启 · 可直接在学校页面登录"
+        LoginStatus.ENABLED -> "已开启 · 仅填入学校账号登录页"
+        LoginStatus.PAUSED -> "已暂停 · 账号已加密保存在本机"
+        LoginStatus.UNAVAILABLE -> "无法读取已保存的信息，请重新设置"
+        LoginStatus.LOADING -> "正在读取本机设置"
+    }
+    val saved = status == LoginStatus.ENABLED || status == LoginStatus.PAUSED
+    SettingRow(Icons.Rounded.Lock, "自动填入账号和密码", summary, onClick = { if (status != LoginStatus.LOADING) show = true }) {
+        if (saved) Switch(status == LoginStatus.ENABLED, onCheckedChange = { scope.launch { vault.setEnabled(it) } })
+        else Icon(Icons.Rounded.ChevronRight, null)
+    }
+    if (showSession) {
+        SettingRow(Icons.Rounded.ManageAccounts, "清除网页登录状态", "更换账号或认证反复跳转时使用",
+            onClick = { resetSession = true })
+    }
+    if (resetSession) AlertDialog(
+        onDismissRequest = { resetSession = false },
+        title = { Text("清除网页登录状态？") },
+        text = { Text("会清除本应用里的网页会话，暂停自动填入。已导入课程和加密保存的账号会保留。") },
+        confirmButton = {
+            TextButton(onClick = {
+                resetSession = false
+                scope.launch {
+                    if (saved && !vault.setEnabled(false)) {
+                        Toast.makeText(context, "无法暂停自动填入，请稍后重试", Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+                    WebStorage.getInstance().deleteAllData()
+                    CookieManager.getInstance().removeAllCookies {
+                        Toast.makeText(context, "网页登录状态已清除", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }) { Text("清除") }
+        },
+        dismissButton = { TextButton(onClick = { resetSession = false }) { Text("取消") } }
+    )
+    if (show) {
+        var user by remember { mutableStateOf("") }
+        val password = remember { TextFieldState() }
+        var saving by remember { mutableStateOf(false) }
+        AlertDialog(properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            onDismissRequest = { show = false }, title = { Text("学校账号") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Hint("加密保存在这台设备。仅在学校统一认证的密码表单中填入，登录和多因子验证仍需你操作。")
+                    EditorField(user, "学号", Modifier.fillMaxWidth()) { user = it }
+                    OutlinedSecureTextField(password, Modifier.fillMaxWidth(),
+                        label = { Text("密码") }, textObfuscationMode = TextObfuscationMode.Hidden,
+                        shape = RoundedCornerShape(18.dp))
+                    if (saved || status == LoginStatus.UNAVAILABLE) TextButton(onClick = {
+                        scope.launch { vault.forget(); show = false }
+                    }) { Text("清除已保存的账号", color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !saving && user.isNotBlank() && password.text.isNotEmpty(), onClick = {
+                    saving = true
+                    scope.launch {
+                        if (vault.save(user, password.text.toString())) show = false
+                        else Toast.makeText(context, "无法使用本机加密存储，请在学校页面手动登录", Toast.LENGTH_LONG).show()
+                        saving = false
+                    }
+                }) { Text("保存并开启") }
+            }, dismissButton = { TextButton(onClick = { show = false }) { Text("取消") } })
     }
 }

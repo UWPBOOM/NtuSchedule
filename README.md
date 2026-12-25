@@ -1,115 +1,50 @@
-# 🎓 南通大学课程表 NtuSchedule
+# NTU 课程表
 
-> 基于 Jetpack Compose + Material Design 3 的南通大学教务系统课表管理 Android App
+为南通大学学生设计的 Android 课程表。打开日程看下一节课，切到周表安排一整周。支持多课表、调休、整周实践和离线查看。
 
-[![Release](https://img.shields.io/badge/release-v1.3.5-blue)](https://github.com/UWPBOOM/NtuSchedule/releases)
-[![Kotlin](https://img.shields.io/badge/kotlin-1.9.0-purple)](https://kotlinlang.org)
-[![Compose](https://img.shields.io/badge/compose-Material%203-green)](https://developer.android.com/jetpack/compose)
-[![Min SDK](https://img.shields.io/badge/min%20sdk-26-orange)](https://developer.android.com)
-[![APK Size](https://img.shields.io/badge/APK%20size-<5MB-success)](https://github.com/UWPBOOM/NtuSchedule/releases)
+**[下载 2.0.5 正式版 APK](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.0.5/NTU-Schedule-2.0.5.apk)**　·　[最新发布](https://github.com/UWPBOOM/NtuSchedule/releases/latest)　·　[使用指南](docs/USAGE.md)　·　[更新日志](CHANGELOG.md)　·　[隐私说明](PRIVACY.md)
 
-## ✨ 功能特性
+> [!IMPORTANT]
+> **从 1.x 升级前，请先保存手动课程、调休和个人设置。** 2.0.5 启用了新签名，无法覆盖安装旧正式版。卸载旧版会清除本机应用数据。请先截图或记录重要内容，再卸载、安装新版并重新导入课表。
+>
+> **使用 2.x 预览版的同学**可以同时安装正式版。在预览版的「设置 → 课表备份与恢复」逐份导出，再在正式版中打开备份文件。核对完成后再决定是否卸载预览版。
 
-- **📅 周视图课表** — HorizontalPager 横向滑动切换 1-20 周，课程卡片展示课程名、教室、教师、节次
-- **🔐 智能导入** — WebView 自动登录教务系统，JS 注入填写表单，一键抓取解析 HTML 课表
-- **📂 多课表管理** — Room 数据库持久化，支持创建、重命名、切换、删除多个课表配置；每个课表可独立设置开学日期
-- **🔀 调休迁移** — 支持将指定日期的所有课程迁移到另一天，三步确认流程（选原日期→检测有课→选目标日期），多条记录管理，即时生效
-- **⚠️ 冲突检测** — 同一时间段多门课程时自动按优先级显示主课程（时长最长 > 开始最早），右上角红色三角提醒，详情页完整列出所有冲突课程
-- **🎨 主题配色** — 莫兰迪 / 马卡龙 / MD3 三套卡片配色方案，课程预览台实时预览
-- **🖼️ 自定义壁纸** — 相册选取图片，`ContentScale.Crop` 保持纵横比铺满全屏，设置页实时预览
-- **🌈 全局配色** — 8 种 Google Material 主色调，一键切换全局图标、标题、强调文字颜色
-- **📱 沉浸式状态栏** — `enableEdgeToEdge()` + 透明状态栏，壁纸穿透系统栏，全屏蒙层覆盖状态栏
-- **💾 离线优先** — Room + DataStore 本地存储，无需网络即可查看课表，调休记录持久化
-- **✨ 彩蛋** — 设置页版本号连点 3 下复制作者 QQ
+<p align="center">
+  <img width="31%" src="docs/screenshots/agenda.png" alt="日程中的课程进度与上课地点">
+  <img width="31%" src="docs/screenshots/week.png" alt="周表与今日高亮">
+  <img width="31%" src="docs/screenshots/layout.png" alt="自定义课程格子的对齐和尺寸">
+</p>
 
-## 🔧 技术栈
+## 开始使用
 
-| 类别 | 技术 |
-|------|------|
-| UI 框架 | Jetpack Compose + Material Design 3 |
-| 导航 | Navigation Compose |
-| 数据库 | Room + KSP 编译时注解 |
-| 偏好存储 | DataStore Preferences（全局设置 + 课表独立设置） |
-| 网络请求 | OkHttp 4.12 |
-| HTML 解析 | Jsoup 1.17 |
-| 图片加载 | Coil Compose |
-| 日历计算 | Java Calendar API + SimpleDateFormat |
+需要 Android 8.0 或更高版本。下载 Release 附件中的 `.apk` 文件并安装。首次打开可以点 **体验示例课表**，无需登录，示例也不会写入个人课表。
 
-## 🏗️ 项目结构
+1. 点 **导入课表**，核对学年、学期和第一周的周一。
+2. 在学校页面完成统一身份认证和多因子验证。应用会尝试查询所选学期。
+3. 若已看到完整的个人课表，可直接点 **读取本页**。核对已排课、实践课和导入目标后保存。
 
-```
-app/src/main/java/com/example/ntuschedule/
-├── MainActivity.kt                # 主入口，NavHost 导航 + 全局配色初始化
-├── ScheduleUI.kt                  # 课表网格 UI (HorizontalPager + 课程卡片 + 冲突检测)
-│   ├── ScheduleGrid()             # 主课表页面
-│   ├── CourseCard()               # 课程卡片（含冲突三角指示器）
-│   ├── ProfileManagementSheet()   # 课表管理弹窗（全屏沉浸式蒙层 + 滑入动画）
-│   ├── Palettes / getSectionTime()# 配色方案 & 时间表
-├── LoginScreen.kt                 # 教务系统 WebView 智能登录（JS 注入 + 手动接管）
-├── WebViewImportScreen.kt         # 通用 WebView 导入（底部控制栏 + JS 抓取）
-├── CourseDb.kt                    # Room 数据库 (Course + ScheduleProfile + AppDao)
-├── CourseRepository.kt            # 数据仓库单例 (StateFlow 响应式)
-├── CourseParser.kt                # 课表 HTML 解析器（Jsoup + Regex）
-├── ScheduleConflictResolver.kt    # 课程冲突检测与优先级排序
-├── PreferencesManager.kt          # DataStore 全局偏好 (日期/主题/壁纸/配色/账号)
-├── ProfilePreferencesManager.kt   # DataStore 课表独立偏好 (开学日期/调休记录)
-├── ProfileSettingsScreen.kt       # 课表专属设置页（开学日期 + 调休管理）
-├── SettingsScreen.kt              # 全局个性化设置 (主题/壁纸/配色/日期)
-│   ├── AccentColorOptions         # 8 种 Google Material 主色调
-│   ├── MainSettingsContent        # 主设置列表
-│   ├── ThemeSettingsSubScreen     # 主题设置二级菜单（预览台 + 配色 + 壁纸）
-└── ui/theme/
-    ├── Color.kt                   # 颜色定义
-    ├── Theme.kt                   # NtuScheduleTheme（动态取色 + 自定义主色）
-    └── Type.kt                    # 字体排版
-```
+也可以手动添加课程或从教务课表 HTML、JSON 文件导入。手动新增时周次默认留空，可点选、全选或批量选择单双周。
 
-## 🚀 构建运行
+## 按自己的习惯看课表
 
-### 环境要求
+| 功能 | 可以做什么 |
+| --- | --- |
+| 日程 | 查看下一节课、教室、教师和上课进度，跨过零点自动换日 |
+| 周表 | 自定义格子对齐、宽高、圆角、字体、透明度、显示字段与时间轴 |
+| 课表管理 | 为不同课表设置开学日期、作息与调休，处理课程冲突和整周实践 |
+| 外观 | 调整配色、深浅模式和壁纸，预览并保存多套布局 |
+| 备份 | 导出当前课表，在另一台设备恢复为独立课表 |
 
-- Android Studio Hedgehog+
-- JDK 17
-- Android SDK 34
-- Gradle 8.2+
+[深色模式](docs/screenshots/dark.png) · [自定义周表](docs/screenshots/styled-week.png) · [课程详情](docs/screenshots/detail.png) · [日程样式](docs/screenshots/day-options.png) · [作息时间](docs/screenshots/bells.png)
 
-### 步骤
+## 下载校验与开发
 
-```bash
-git clone https://github.com/UWPBOOM/NtuSchedule.git
-cd NtuSchedule
-./gradlew assembleDebug
-```
+- 安装包为 `NTU-Schedule-2.0.5.apk`，正式包名为 `com.example.ntuschedule`。可使用 [SHA256SUMS.txt](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.0.5/SHA256SUMS.txt) 核对下载文件。
+- 从 2.0.5 起，正式签名证书的 SHA-256 指纹为 `6cc000cae6f1f49dc9673ae678c94a35a81d374454c821be7b74c72f808cb61a`。
+- [构建和测试](docs/BUILD.md) · [反馈问题](https://github.com/UWPBOOM/NtuSchedule/issues/new) · [17 条示例记录](docs/test-timetable.json)
 
-或直接用 Android Studio 打开项目 → Run。
+本项目由个人维护，与学校官方应用相互独立。反馈导入问题时请提供版本、卡住的步骤和已脱敏的提示，切勿公开学号、凭据、验证码、会话信息或完整课表。
 
-### Release 签名
+## 致谢
 
-在项目根目录放置 `ntu_key.jks`，`local.properties` 中配置：
-
-```properties
-storeFile=ntu_key.jks
-storePassword=你的密码
-keyAlias=ntu_key
-keyPassword=你的密码
-```
-
-```bash
-./gradlew assembleRelease
-```
-
-## 📝 设计原则
-
-- **极简** — 零装饰，纯内容导向，< 5 MB APK 体积
-- **纯原生** — 无第三方 SDK，纯 Kotlin + Jetpack Compose + MD3
-- **仅三个必要权限** — Internet（WebView 导入）、Read Media Images（壁纸）、Storage（缓存）
-- **不上传数据** — 所有数据本地存储，无网络上报
-- **MD3 一致性** — 全局设置页、课表设置页、弹窗组件视觉风格统一
-
-## 📝 License
-
-```
-Copyright © 2026 UWPBOOM. All Rights Reserved.
-```
-
-本项目仅供学习交流使用，不得用于商业用途。
+使用 Kotlin、Jetpack Compose 和 [Material 3 Expressive](https://developer.android.com/jetpack/androidx/releases/compose-material3) 构建。自定义选项参考[拾光课程表](https://github.com/ShiGuangSchedule/shiguangschedule)，教务字段适配参考[南通大学课表规则](https://github.com/ShiGuangSchedule/shiguang_warehouse/blob/main/resources/NTU/ntu.js)。

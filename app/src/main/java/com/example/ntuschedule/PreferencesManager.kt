@@ -3,52 +3,99 @@ package com.example.ntuschedule
 import android.content.Context
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import java.time.LocalDate
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 val Context.dataStore by preferencesDataStore(name = "settings")
 
-object PreferencesManager {
-    private val START_DATE_KEY = longPreferencesKey("start_date_millis")
-    private val THEME_INDEX_KEY = intPreferencesKey("theme_index")
-    private val WALLPAPER_URI_KEY = stringPreferencesKey("wallpaper_uri")
+object Prefs {
+    val start = longPreferencesKey("start_date_millis")
+    val palette = intPreferencesKey("theme_index")
+    val wallpaper = stringPreferencesKey("wallpaper_uri")
+    val accent = intPreferencesKey("global_color_index")
+    val selected = stringPreferencesKey("selected_profile")
+    val weekly = booleanPreferencesKey("week_view")
+    val layout = stringPreferencesKey("grid_layout")
+    val favorite = stringPreferencesKey("favorite_layout")
+    val presets = stringPreferencesKey("layout_presets")
+    val options = stringPreferencesKey("view_options")
+    fun nicknamesFor(id: String) = stringPreferencesKey("${id}_short_names")
+    fun bellsFor(id: String) = stringPreferencesKey("${id}_bells")
+    fun layoutFor(id: String) = stringPreferencesKey("${id}_grid_layout")
+    fun startFor(id: String) = longPreferencesKey("${id}_start_date_millis")
+    fun movesFor(id: String) = stringPreferencesKey("${id}_schedule_adjustments")
+}
 
-    // ⭐ 账号密码存储
-    private val USER_ID_KEY = stringPreferencesKey("user_id")
-    private val PASSWORD_KEY = stringPreferencesKey("user_password")
-
-    // ⭐ 全局主题色
-    private val GLOBAL_COLOR_INDEX_KEY = intPreferencesKey("global_color_index")
-
-    // ⭐ 学年学期（用于智能导入时自动切换课表页的学年/学期）
-    private val ACADEMIC_YEAR_KEY = stringPreferencesKey("academic_year")
-    private val SEMESTER_KEY = stringPreferencesKey("semester")
-
-    fun getAcademicYear(context: Context): Flow<String> = context.dataStore.data.map { it[ACADEMIC_YEAR_KEY] ?: "" }
-    fun getSemester(context: Context): Flow<String> = context.dataStore.data.map { it[SEMESTER_KEY] ?: "" }
-
-    suspend fun saveAcademicYear(context: Context, year: String) { context.dataStore.edit { it[ACADEMIC_YEAR_KEY] = year } }
-    suspend fun saveSemester(context: Context, semester: String) { context.dataStore.edit { it[SEMESTER_KEY] = semester } }
-
-    fun getStartDate(context: Context): Flow<Long> = context.dataStore.data.map { it[START_DATE_KEY] ?: System.currentTimeMillis() }
-    suspend fun saveStartDate(context: Context, timeMillis: Long) { context.dataStore.edit { it[START_DATE_KEY] = timeMillis } }
-
-    fun getThemeIndex(context: Context): Flow<Int> = context.dataStore.data.map { it[THEME_INDEX_KEY] ?: 0 }
-    suspend fun saveThemeIndex(context: Context, index: Int) { context.dataStore.edit { it[THEME_INDEX_KEY] = index } }
-
-    fun getWallpaperUri(context: Context): Flow<String> = context.dataStore.data.map { it[WALLPAPER_URI_KEY] ?: "" }
-    suspend fun saveWallpaperUri(context: Context, uri: String) { context.dataStore.edit { it[WALLPAPER_URI_KEY] = uri } }
-
-    fun getUserId(context: Context): Flow<String> = context.dataStore.data.map { it[USER_ID_KEY] ?: "" }
-    fun getPassword(context: Context): Flow<String> = context.dataStore.data.map { it[PASSWORD_KEY] ?: "" }
-
-    suspend fun saveCredentials(context: Context, stuId: String, psw: String) {
-        context.dataStore.edit {
-            it[USER_ID_KEY] = stuId
-            it[PASSWORD_KEY] = psw
-        }
+fun List<ScheduleAdjustment>.toJson(): String = JSONArray().also { array ->
+    forEach { move ->
+        array.put(JSONObject().put("fromDate", move.fromDate.toString()).put("toDate", move.toDate.toString()))
     }
+}.toString()
 
-    fun getGlobalColorIndex(context: Context): Flow<Int> = context.dataStore.data.map { it[GLOBAL_COLOR_INDEX_KEY] ?: 0 }
-    suspend fun saveGlobalColorIndex(context: Context, index: Int) { context.dataStore.edit { it[GLOBAL_COLOR_INDEX_KEY] = index } }
+fun readMoves(raw: String?): List<ScheduleAdjustment> {
+    val array = runCatching { JSONArray(raw ?: "[]") }.getOrNull() ?: return emptyList()
+    return (0 until array.length()).mapNotNull { i ->
+        val obj = array.optJSONObject(i) ?: return@mapNotNull null
+        runCatching {
+            ScheduleAdjustment(LocalDate.parse(obj.getString("fromDate")), LocalDate.parse(obj.getString("toDate")))
+        }.getOrNull()
+    }
+}
+
+internal fun Preferences.shortNames(id: String): Map<String, String> {
+    val raw = this[Prefs.nicknamesFor(id)] ?: return emptyMap()
+    return runCatching { Json.decodeFromString<Map<String, String>>(raw) }.getOrDefault(emptyMap())
+}
+
+internal fun MutablePreferences.setShortName(id: String, name: String, label: String) {
+    val labels = shortNames(id).toMutableMap()
+    val text = label.trim()
+    if (text.isBlank() || text == name) labels.remove(name) else labels[name] = text
+    if (labels.isEmpty()) remove(Prefs.nicknamesFor(id))
+    else this[Prefs.nicknamesFor(id)] = Json.encodeToString(labels)
+}
+
+class ScheduleData(
+    val profiles: List<ScheduleProfile>,
+    val all: List<Course>,
+    private val prefs: Preferences
+) {
+    val current = profiles.find { it.id == prefs[Prefs.selected] } ?: profiles.first()
+    val accent = prefs[Prefs.accent] ?: 0
+    val palette = prefs[Prefs.palette] ?: 2
+    val wallpaper = prefs[Prefs.wallpaper].orEmpty()
+    val options = ViewOptions.read(prefs[Prefs.options])
+    val weekly = when (options.startView) {
+        1 -> false
+        2 -> true
+        else -> prefs[Prefs.weekly] ?: false
+    }
+    fun bellsFor(id: String) = BellSchedule.read(prefs[Prefs.bellsFor(id)])
+    val bells = bellsFor(current.id)
+    val shortNames = prefs.shortNames(current.id)
+    fun gridTitle(course: Course) = shortNames[course.name] ?: course.title
+    fun previewAgenda(style: AgendaStyle): ScheduleData {
+        val draft = prefs.toMutablePreferences()
+        draft[Prefs.options] = options.copy(agenda = style).encode()
+        return ScheduleData(profiles, all, draft)
+    }
+    fun preview(id: String, style: GridLayout): ScheduleData {
+        val draft = prefs.toMutablePreferences()
+        draft[Prefs.selected] = id
+        draft[Prefs.layoutFor(id)] = style.encode()
+        return ScheduleData(profiles, all, draft)
+    }
+    val layout = GridLayout.read(prefs[Prefs.layout])
+    val presets by lazy { LayoutPresets.read(prefs[Prefs.presets], prefs[Prefs.favorite]) }
+    fun layoutFor(id: String) = prefs[Prefs.layoutFor(id)]?.let { GridLayout.read(it) }
+    val grid = layoutFor(current.id) ?: layout
+    val defaultStart = prefs[Prefs.start]?.takeIf { it > 0 }?.pickerDate()?.monday()
+        ?: LocalDate.now().let { AcademicTerm.at(it).knownMonday ?: it.monday() }
+    fun customStart(id: String) = prefs[Prefs.startFor(id)]?.takeIf { it > 0 }?.pickerDate()?.monday()
+    fun moves(id: String) = readMoves(prefs[Prefs.movesFor(id)])
+    fun calendar(id: String) = ScheduleCalendar(customStart(id) ?: defaultStart, all.filter { it.profileId == id }, moves(id))
+    val calendar by lazy { calendar(current.id) }
 }
