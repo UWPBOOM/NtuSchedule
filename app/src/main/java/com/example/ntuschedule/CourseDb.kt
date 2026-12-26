@@ -87,23 +87,18 @@ interface AppDao {
     }
 
     @Transaction
-    suspend fun importCourses(profileId: String, courses: List<Course>, overwrite: Boolean): Int {
-        require(courses.isNotEmpty() && exists(profileId))
-        require(!overwrite || courses.any { !it.unscheduled })
-        val original = existing(profileId)
-        val known = if (overwrite) mutableSetOf() else original.mapTo(mutableSetOf()) { it.identity() }
-        val colors = original.associate { it.name to it.colorIndex }.toMutableMap()
-        val fresh = courses.filter { known.add(it.identity()) }.map {
+    suspend fun replaceCourses(profileId: String, schedule: ParsedSchedule): Int {
+        require(schedule.canReplace && exists(profileId))
+        val colors = existing(profileId).associateTo(mutableMapOf()) { it.name to it.colorIndex }
+        val fresh = schedule.courses.map {
             val index = colors.getOrPut(it.name) { colors.size }
             it.copy(profileId = profileId, id = 0, colorIndex = index)
-        }
-        if (overwrite) deleteCourses(profileId)
+        }.distinct()
+        deleteCourses(profileId)
         insertCourses(fresh)
         return fresh.size
     }
 }
-
-fun Course.identity() = copy(id = 0, profileId = "", colorIndex = 0)
 
 // Keep the v2 schema, database filename and keys used by the installed app.
 @Database(entities = [Course::class, ScheduleProfile::class], version = 2, exportSchema = false)

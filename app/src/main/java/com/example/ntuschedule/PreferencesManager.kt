@@ -22,6 +22,7 @@ object Prefs {
     val favorite = stringPreferencesKey("favorite_layout")
     val presets = stringPreferencesKey("layout_presets")
     val options = stringPreferencesKey("view_options")
+    val updateSource = stringPreferencesKey("update_source")
     fun nicknamesFor(id: String) = stringPreferencesKey("${id}_short_names")
     fun bellsFor(id: String) = stringPreferencesKey("${id}_bells")
     fun layoutFor(id: String) = stringPreferencesKey("${id}_grid_layout")
@@ -68,6 +69,7 @@ class ScheduleData(
     val palette = prefs[Prefs.palette] ?: 2
     val wallpaper = prefs[Prefs.wallpaper].orEmpty()
     val options = ViewOptions.read(prefs[Prefs.options])
+    internal val updateSource = UpdateSource.fromHost(prefs[Prefs.updateSource])
     val weekly = when (options.startView) {
         1 -> false
         2 -> true

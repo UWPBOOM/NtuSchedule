@@ -116,6 +116,7 @@ class CourseParserTest {
             {"kcmc":"英语","xqj":1,"jc":"1","xm":null,"cdmc":null,"zcd":"1周"}],"sjkList":[null]}}"""
         val result = CourseParser.parse("\uFEFF  " + input)
         assertEquals(4, result.skipped)
+        assertFalse(result.canReplace)
         assertEquals("未知教师", result.courses.single().teacher)
         assertEquals("未排地点", result.courses.single().room)
     }

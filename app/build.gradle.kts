@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.ntuschedule"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10
-        versionName = "2.0.5"
+        versionCode = 11
+        versionName = "2.0.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
@@ -40,6 +40,23 @@ android {
         compose = true
         buildConfig = true
     }
+}
+
+// Keep the license in every APK identical to the copy at the repository root.
+abstract class CopyLicense : DefaultTask() {
+    @get:InputFile abstract val licenseFile: RegularFileProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction fun copyLicense() {
+        licenseFile.get().asFile.copyTo(outputDir.file("LICENSE").get().asFile, overwrite = true)
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val copy = tasks.register<CopyLicense>("copy${variant.name.replaceFirstChar(Char::uppercase)}License") {
+        licenseFile.set(rootProject.layout.projectDirectory.file("LICENSE"))
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(copy, CopyLicense::outputDir)
 }
 
 dependencies {

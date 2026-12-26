@@ -11,6 +11,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -20,6 +22,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +38,8 @@ import coil3.compose.AsyncImage
 import com.example.ntuschedule.ui.theme.accents
 import com.example.ntuschedule.ui.theme.ink
 import com.example.ntuschedule.ui.theme.palettes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(back: () -> Unit, appearance: () -> Unit, profile: (String) -> Unit, about: () -> Unit,
@@ -161,26 +166,58 @@ fun AppearanceScreen(back: () -> Unit) {
     }
 }
 
+private val licenseHeading = Regex("""^(GNU GENERAL PUBLIC LICENSE|Preamble|\d+\. |(END OF )?TERMS AND CONDITIONS|How to Apply )""")
+
 @Composable
 fun AboutScreen(back: () -> Unit) {
     val context = LocalContext.current
+    val repo = LocalRepo.current
     var count by remember { mutableIntStateOf(0) }
+    var showLicense by rememberSaveable { mutableStateOf(false) }
     Page("关于", back) {
         CalendarArt(Modifier.size(150.dp).align(Alignment.CenterHorizontally))
         Text("NTU 课程表", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
             modifier = Modifier.align(Alignment.CenterHorizontally))
         Spacer(Modifier.height(20.dp))
-        SettingRow(Icons.Rounded.Info, "版本", BuildConfig.VERSION_NAME, 0, 2, onClick = {
+        SettingRow(Icons.Rounded.Info, "版本", BuildConfig.VERSION_NAME, 0, 4, onClick = {
             if (++count == 3) {
                 count = 0
                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("author_qq", "2451177632"))
                 Toast.makeText(context, "已复制作者 QQ", Toast.LENGTH_SHORT).show()
             }
         }) {}
-        SettingRow(Icons.AutoMirrored.Rounded.OpenInNew, "检查更新", "在 GitHub 查看发布记录", 1, 2, onClick = {
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://github.com/UWPBOOM/NtuSchedule/releases".toUri())) }
-                .onFailure { Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show() }
-        })
+        UpdateRows(LocalSchedule.current.updateSource,
+            onSelect = { source -> repo.edit { it[Prefs.updateSource] = source.host } },
+            openBrowser = { context.openInBrowser(it) })
+        SettingRow(Icons.Rounded.Gavel, "开源许可证", "GPL-3.0-only", 3, 4, onClick = { showLicense = true })
         Hint("© 2026 UWPBOOM", Modifier.align(Alignment.CenterHorizontally).padding(top = 24.dp))
+    }
+    if (showLicense) Sheet({ showLicense = false }) {
+        val paragraphs by produceState(emptyList<String>(), context) {
+            value = withContext(Dispatchers.IO) {
+                // Reflow the plain-text license for narrow screens, keeping paragraph breaks.
+                val whitespace = Regex("""\s+""")
+                context.assets.open("LICENSE").bufferedReader().use { it.readText() }
+                    .replace("\r\n", "\n").trim().split("\n\n").mapIndexed { index, paragraph ->
+                        if (index == 0) paragraph.lines().joinToString("\n") { it.trim() }
+                        else paragraph.trim().replace(whitespace, " ")
+                    }
+            }
+        }
+        SheetTitle("GNU GPL 第 3 版")
+        Hint("NTU 课程表 © 2026 UWPBOOM\n仅适用第 3 版（GPL-3.0-only）。在法律允许的范围内，本软件不提供任何担保。")
+        TextButton(onClick = { context.openInBrowser(PROJECT_URL) }) {
+            Text("在 GitHub 查看源码")
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp))
+        }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp)
+            .clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainerLow),
+            contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(paragraphs) { paragraph ->
+                val typography = MaterialTheme.typography
+                Text(paragraph, style = if (licenseHeading.containsMatchIn(paragraph)) typography.titleMedium else typography.bodyMedium)
+            }
+        }
     }
 }

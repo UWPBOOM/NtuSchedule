@@ -96,17 +96,17 @@ fun LoginScreen(back: () -> Unit) {
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) parse("本地文件") { readLocalFile(context, uri) }
     }
-    fun save(result: ParsedSchedule, overwrite: Boolean) {
-        if (busy || overwrite && !result.canReplace) return
+    fun save(result: ParsedSchedule) {
+        if (busy || !result.canReplace) return
         busy = true
         val id = data.current.id
         scope.launch {
             try {
-                val count = repo.dao.importCourses(id, result.courses, overwrite)
+                val count = repo.dao.replaceCourses(id, result)
                 if (start != data.calendar.term.start.pickerMillis()) {
                     repo.edit { it[Prefs.startFor(id)] = start }
                 }
-                Toast.makeText(context, if (count == 0) "课程均已存在" else "已导入 $count 条课程记录", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "已导入 $count 条课程记录", Toast.LENGTH_SHORT).show()
                 preview = null
                 back()
             } catch (e: CancellationException) {
@@ -184,11 +184,11 @@ fun LoginScreen(back: () -> Unit) {
             val regular = result.courses.count { !it.unscheduled }
             Hint("已排课 $regular 条 · 实践课 ${result.courses.size - regular} 条")
             if (regular == 0) {
-                Text("只识别到时间待定的课程，未读到周表格子。请确认学期后重新查询，或仅追加这些课程。不能覆盖原课表。",
+                Text("只识别到时间待定的课程，无法导入。请核对学期和课表内容后重试。",
                     color = MaterialTheme.colorScheme.error)
             }
             if (result.skipped > 0) {
-                Text("有 ${result.skipped} 条记录缺少有效的课程名、节次或周次。本次只允许追加，请核对后补充。",
+                Text("有 ${result.skipped} 条记录缺少有效的课程名、节次或周次，无法导入。请核对课表后重试。",
                     color = MaterialTheme.colorScheme.error)
             }
             Column(Modifier.fillMaxWidth().heightIn(max = 290.dp).verticalScroll(rememberScrollState())
@@ -204,17 +204,15 @@ fun LoginScreen(back: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             val empty = data.calendar.courses.isEmpty()
-            ActionButton(if (empty) "确认导入" else "追加并跳过重复课程", Icons.Rounded.Check, !busy) { save(result, false) }
-            if (!empty && result.canReplace) TextButton(onClick = { confirmOverwrite = true }, enabled = !busy,
-                modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text("覆盖当前课表的 ${data.calendar.courses.size} 条记录", color = MaterialTheme.colorScheme.error)
+            ActionButton(if (empty) "确认导入" else "覆盖当前课表", Icons.Rounded.Check, !busy && result.canReplace) {
+                if (empty) save(result) else confirmOverwrite = true
             }
         }
         if (confirmOverwrite) AlertDialog(onDismissRequest = { confirmOverwrite = false },
             title = { Text("覆盖当前课表？") },
-            text = { Text("「${data.current.name}」中原有的 ${data.calendar.courses.size} 条课程记录会被替换为本次导入的 ${result.courses.size} 条。其他课表不受影响。") },
+            text = { Text("「${data.current.name}」现有的 ${data.calendar.courses.size} 条课程记录将全部替换为本次导入的 ${result.courses.size} 条。手动添加或修改的课程也会被覆盖。其他课表不受影响。") },
             confirmButton = {
-                TextButton(onClick = { confirmOverwrite = false; save(result, true) }, enabled = !busy) {
+                TextButton(onClick = { confirmOverwrite = false; save(result) }, enabled = !busy) {
                     Text("确认覆盖", color = MaterialTheme.colorScheme.error)
                 }
             },

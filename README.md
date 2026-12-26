@@ -5,9 +5,11 @@
 
 为南通大学学生设计的 Android 课程表。打开日程看下一节课，切到周表安排一整周。支持多课表、调休、整周实践和离线查看。
 
-**[下载 2.0.5 正式版 APK](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.0.5/NTU-Schedule-2.0.5.apk)**　·　[最新发布](https://github.com/UWPBOOM/NtuSchedule/releases/latest)　·　[使用指南](docs/USAGE.md)　·　[更新日志](CHANGELOG.md)　·　[隐私说明](PRIVACY.md)
+**[下载 2.0.6 正式版 APK](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.0.6/NTU-Schedule-2.0.6.apk)**　·　[对应源码](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.0.6/NTU-Schedule-2.0.6-source.zip)　·　[最新发布](https://github.com/UWPBOOM/NtuSchedule/releases/latest)　·　[使用指南](docs/USAGE.md)　·　[更新日志](CHANGELOG.md)　·　[隐私说明](PRIVACY.md)
 
 > [!IMPORTANT]
+> **已安装 2.0.5 正式版的同学可直接覆盖安装**，无需卸载或重新导入课表。
+>
 > **从 1.x 升级前，请先保存手动课程、调休和个人设置。** 2.0.5 启用了新签名，无法覆盖安装旧正式版。卸载旧版会清除本机应用数据。请先截图或记录重要内容，再卸载、安装新版并重新导入课表。
 >
 > **使用 2.x 预览版的同学**可以同时安装正式版。在预览版的「设置 → 课表备份与恢复」逐份导出，再在正式版中打开备份文件。核对完成后再决定是否卸载预览版。
@@ -28,6 +30,10 @@
 
 也可以手动添加课程或从教务课表 HTML、JSON 文件导入。手动新增时周次默认留空，可点选、全选或批量选择单双周。
 
+**重新导入会替换当前课表的全部课程，包括手动添加或修改的课程。** 调课后重新导入即可移除旧安排。想保留原有内容，请先导出备份或新建课表再导入。
+
+在 **设置 → 关于 NTU 课程表** 中点 **检查更新**，可手动检查正式版。默认使用镜像，可在 **更新来源** 中选择其他镜像或 GitHub 官网。发现新版后，点 **前往更新** 用默认浏览器下载。详见[更新说明](docs/USAGE.md#手动检查更新)。
+
 ## 按自己的习惯看课表
 
 | 功能 | 可以做什么 |
@@ -42,11 +48,17 @@
 
 ## 下载校验与开发
 
-- 安装包为 `NTU-Schedule-2.0.5.apk`，正式包名为 `com.example.ntuschedule`。可使用 [SHA256SUMS.txt](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.0.5/SHA256SUMS.txt) 核对下载文件。
+- 安装包为 `NTU-Schedule-2.0.6.apk`，正式包名为 `com.example.ntuschedule`。可使用 [SHA256SUMS.txt](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.0.6/SHA256SUMS.txt) 核对下载文件。
 - 从 2.0.5 起，正式签名证书的 SHA-256 指纹为 `6cc000cae6f1f49dc9673ae678c94a35a81d374454c821be7b74c72f808cb61a`。
 - [构建和测试](docs/BUILD.md) · [反馈问题](https://github.com/UWPBOOM/NtuSchedule/issues/new) · [17 条示例记录](docs/test-timetable.json)
 
 本项目由个人维护，与学校官方应用相互独立。反馈导入问题时请提供版本、卡住的步骤和已脱敏的提示，切勿公开学号、凭据、验证码、会话信息或完整课表。
+
+## 许可证
+
+© 2026 UWPBOOM。NTU 课程表采用 [GNU 通用公共许可证第 3 版](LICENSE)（仅限第 3 版，`GPL-3.0-only`）。第三方组件沿用各自的许可证。
+
+允许使用、修改和商业分发。分发修改版时须标明改动和日期，并按 GPLv3 授权。分发 APK 时须按许可证要求向接收者提供对应的完整源码。
 
 ## 致谢
 

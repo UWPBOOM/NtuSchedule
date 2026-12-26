@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.edit
+import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.flow.first
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,6 +25,26 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ScheduleDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun aboutShowsGplV3OnlyAndTheBundledLicense() {
+        val app = compose.activity.application as ScheduleApp
+        val data = ScheduleData(listOf(ScheduleProfile(name = "空课表")), emptyList(), emptyPreferences())
+        compose.setContent {
+            NtuScheduleTheme(0) {
+                CompositionLocalProvider(LocalRepo provides app.repo, LocalSchedule provides data) {
+                    Surface { AboutScreen {} }
+                }
+            }
+        }
+        compose.onNodeWithText("GPL-3.0-only").performScrollTo().performClick()
+        compose.onNodeWithText("仅适用第 3 版", substring = true).assertIsDisplayed()
+        val title = hasText("GNU GENERAL PUBLIC LICENSE", substring = true)
+        compose.waitUntil(5000) { compose.onAllNodes(title).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(title).assertIsDisplayed()
+        val end = hasText("END OF TERMS AND CONDITIONS", substring = true)
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(end)
+        compose.onNode(end).assertIsDisplayed()
+    }
 
     @Test fun previewIsInteractiveAndDoesNotPopulateCurrentProfile() {
         val app = compose.activity.application as ScheduleApp
@@ -314,7 +335,31 @@ class ScheduleDeviceTest {
         }
     }
 
-    @Test fun importSkipsDuplicatesAndProtectsOtherProfiles() = runBlocking {
+    @Test fun importPreviewBlocksPartialDataAndLetsUsersCancelReplacement() {
+        val app = compose.activity.application as ScheduleApp
+        val profile = ScheduleProfile(name = "导入测试")
+        val original = exampleCalendar(LocalDate.now()).courses.first().copy(profileId = profile.id)
+        val data = ScheduleData(listOf(profile), listOf(original), emptyPreferences())
+        val schedule = ParsedSchedule(listOf(original.copy(dayOfWeek = 3)))
+        val draft = compose.runOnUiThread { ViewModelProvider(compose.activity)[ImportDraft::class.java] }
+        compose.setContent {
+            NtuScheduleTheme(0) {
+                CompositionLocalProvider(LocalRepo provides app.repo, LocalSchedule provides data) {
+                    Surface { LoginScreen { fail("Unexpected save") } }
+                }
+            }
+        }
+        compose.runOnIdle { draft.preview.value = schedule.copy(skipped = 1) }
+        compose.onNodeWithText("覆盖当前课表").assertIsNotEnabled()
+        compose.runOnIdle { draft.preview.value = schedule }
+        compose.onNodeWithText("覆盖当前课表").performScrollTo().performClick()
+        compose.onNodeWithText("手动添加或修改的课程", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithText("确认覆盖").assertDoesNotExist()
+        compose.onNodeWithText("覆盖当前课表").assertIsEnabled()
+    }
+
+    @Test fun importReplacesOldLessonsAndProtectsOtherProfiles() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(compose.activity, AppDatabase::class.java).build()
         try {
             val dao = db.appDao()
@@ -322,17 +367,26 @@ class ScheduleDeviceTest {
             val b = ScheduleProfile(name = "B")
             dao.insert(a)
             dao.insert(b)
-            val courses = exampleCalendar(LocalDate.now()).courses
-            assertEquals(courses.size, dao.importCourses(a.id, courses, false))
-            assertEquals(0, dao.importCourses(a.id, courses, false))
-            assertEquals(1, dao.importCourses(b.id, courses.take(1), false))
-            assertTrue(runCatching { dao.importCourses(a.id, emptyList(), true) }.isFailure)
-            val onlyPractice = courses.first().copy(dayOfWeek = 0, startPeriod = 0, endPeriod = 0)
-            assertTrue(runCatching { dao.importCourses(a.id, listOf(onlyPractice), true) }.isFailure)
-            assertEquals(courses.size, dao.existing(a.id).size)
-            dao.recolor(a.id, courses.first().name, 6)
-            assertEquals(2, dao.importCourses(a.id, courses.take(2), true))
-            assertEquals(6, dao.existing(a.id).first().colorIndex)
+            val (math, english) = exampleCalendar(LocalDate.now()).courses
+            val original = ParsedSchedule(listOf(math, english))
+            assertEquals(2, dao.replaceCourses(a.id, original))
+            assertEquals(2, dao.replaceCourses(a.id, original))
+            assertEquals(1, dao.replaceCourses(b.id, ParsedSchedule(listOf(math))))
+            val before = dao.existing(a.id)
+            assertEquals(2, before.size)
+            val practice = math.copy(dayOfWeek = 0, startPeriod = 0, endPeriod = 0)
+            for (invalid in listOf(ParsedSchedule(emptyList()), ParsedSchedule(listOf(practice)), original.copy(skipped = 1))) {
+                assertTrue(runCatching { dao.replaceCourses(a.id, invalid) }.exceptionOrNull() is IllegalArgumentException)
+                assertEquals(before, dao.existing(a.id))
+            }
+            dao.recolor(a.id, math.name, 6)
+            val shortened = math.copy(weeks = "1,2,3,4")
+            val moved = math.copy(dayOfWeek = 3, startPeriod = 3, endPeriod = 4, weeks = "5", room = "新教室")
+            val extra = math.copy(dayOfWeek = 5, weeks = "6")
+            val revised = listOf(shortened, moved, extra)
+            assertEquals(3, dao.replaceCourses(a.id, ParsedSchedule(revised + extra)))
+            assertEquals(revised.map { it.copy(id = 0, profileId = a.id, colorIndex = 6) },
+                dao.existing(a.id).map { it.copy(id = 0) })
             assertEquals(0, dao.existing(b.id).first().colorIndex)
             assertEquals(1, dao.existing(b.id).size)
             dao.delete(a.id)
