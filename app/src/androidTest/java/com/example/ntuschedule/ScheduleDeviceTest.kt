@@ -52,7 +52,7 @@ class ScheduleDeviceTest {
         compose.setContent {
             NtuScheduleTheme(0) {
                 CompositionLocalProvider(LocalRepo provides app.repo, LocalSchedule provides data) {
-                    Surface { ScheduleScreen({}, {}, {}) }
+                    Surface { ScheduleScreen({}, {}, {}, {}) }
                 }
             }
         }

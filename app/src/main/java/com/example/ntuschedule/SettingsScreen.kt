@@ -59,8 +59,9 @@ fun SettingsScreen(back: () -> Unit, appearance: () -> Unit, profile: (String) -
             onClick = { bells(data.current.id) })
         SettingRow(Icons.AutoMirrored.Rounded.EventNote, data.current.name, "独立样式、开学日期和调休", 2, 3,
             onClick = { profile(data.current.id) })
-        SectionTitle("备份与导入")
+        SectionTitle("备份与恢复")
         SettingRow(Icons.Rounded.FolderCopy, "课表备份与恢复", "保存课程和样式，或从备份新建课表", onClick = backup)
+        SectionTitle("学校账号 · 课表与宿舍电量共用")
         AccountSettings(showSession = true)
         SectionTitle("应用")
         SettingRow(Icons.Rounded.Info, "关于 NTU 课程表", "版本 ${BuildConfig.VERSION_NAME}", onClick = about)

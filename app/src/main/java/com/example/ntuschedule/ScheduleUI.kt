@@ -7,6 +7,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -59,10 +60,10 @@ data class CourseHit(
     val group: ConflictGroup, val date: LocalDate, val bounds: Rect, val agenda: AgendaOrigin? = null
 )
 
-private enum class Panel { PROFILES, ADD, WEEKS, EDIT }
+private enum class Panel { PROFILES, ADD, WEEKS, EDIT, SHARE }
 
 @Composable
-fun ScheduleScreen(onImport: () -> Unit, onSettings: () -> Unit, onProfile: (String) -> Unit) {
+fun ScheduleScreen(onImport: () -> Unit, onSettings: () -> Unit, onProfile: (String) -> Unit, onElectricity: () -> Unit) {
     val data = LocalSchedule.current
     val now = rememberScheduleClock()
     val today = now.toLocalDate()
@@ -82,14 +83,16 @@ fun ScheduleScreen(onImport: () -> Unit, onSettings: () -> Unit, onProfile: (Str
     var editingId by rememberSaveable(data.current.id) { mutableStateOf<Int?>(null) }
     var editDate by rememberSaveable(data.current.id) { mutableStateOf(today) }
     val empty = calendar.courses.isEmpty()
-    BackHandler(preview && panel == null && hit == null) { demo = false }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    BackHandler(preview && panel == null && hit == null && drawer.isClosed) { demo = false }
     fun edit(course: Course?, date: LocalDate) {
         editingId = course?.id
         editDate = date
         panel = Panel.EDIT
     }
 
-    Box(Modifier.fillMaxSize()) {
+    HomeDrawer(drawer, onElectricity) {
         if (data.wallpaper.isNotEmpty()) {
             AsyncImage(model = data.wallpaper, contentDescription = null, contentScale = ContentScale.Crop,
                 alpha = data.options.wallpaperOpacity / 100f, modifier = Modifier.matchParentSize())
@@ -103,19 +106,26 @@ fun ScheduleScreen(onImport: () -> Unit, onSettings: () -> Unit, onProfile: (Str
                     verticalAlignment = Alignment.CenterVertically) {
                     AnimatedContent(name, Modifier.weight(1f, fill = false)) {
                         Text(it, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            autoSize = TextAutoSize.StepBased(16.sp, 24.sp, 1.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Icon(if (preview) Icons.Rounded.Close else Icons.Rounded.KeyboardArrowDown,
                         if (preview) "退出示例" else "管理课表", Modifier.padding(start = 3.dp).size(23.dp))
                 }
                 }
-                if (preview) {
-                    FilledTonalButton(onClick = { demo = false; onImport() }, shapes = ButtonDefaults.shapes()) { Text("导入课表") }
+                IconButton(onClick = { panel = Panel.SHARE }, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.Rounded.Share, "分享与导出")
+                }
+                IconButton(onClick = { scope.launch { drawer.open() } }, shapes = IconButtonDefaults.shapes()) {
+                    Icon(Icons.Rounded.Menu, "打开侧栏")
                 }
                 IconButton(onClick = onSettings, shapes = IconButtonDefaults.shapes()) {
                     Icon(Icons.Rounded.Settings, "设置")
                 }
-                if (!preview) FilledIconButton(onClick = { panel = Panel.ADD }, shapes = IconButtonDefaults.shapes()) {
+                if (preview) {
+                    FilledTonalIconButton(onClick = { demo = false; onImport() }, shapes = IconButtonDefaults.shapes()) {
+                        Icon(Icons.Rounded.CloudDownload, "导入课表")
+                    }
+                } else FilledIconButton(onClick = { panel = Panel.ADD }, shapes = IconButtonDefaults.shapes()) {
                     Icon(Icons.Rounded.Add, "添加", Modifier.size(26.dp))
                 }
             }
@@ -143,6 +153,7 @@ fun ScheduleScreen(onImport: () -> Unit, onSettings: () -> Unit, onProfile: (Str
     }
 
     when (panel) {
+        Panel.SHARE -> ShareSheet(calendar.takeIf { preview }) { panel = null }
         Panel.PROFILES -> ProfilesSheet({ panel = null }, { panel = null; onProfile(it) })
         Panel.ADD -> Sheet({ panel = null }) {
             SheetTitle("添加课程")

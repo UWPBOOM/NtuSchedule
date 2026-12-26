@@ -344,7 +344,7 @@ fun AccountSettings(showSession: Boolean = false) {
     if (resetSession) AlertDialog(
         onDismissRequest = { resetSession = false },
         title = { Text("清除网页登录状态？") },
-        text = { Text("会清除本应用里的网页会话，暂停自动填入。已导入课程和加密保存的账号会保留。") },
+        text = { Text("将退出教务和缴费平台，暂停自动填入。已导入课程、宿舍、查询记录和保存的账号会保留。") },
         confirmButton = {
             TextButton(onClick = {
                 resetSession = false
@@ -370,7 +370,7 @@ fun AccountSettings(showSession: Boolean = false) {
             onDismissRequest = { show = false }, title = { Text("学校账号") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Hint("加密保存在这台设备。仅在学校统一认证的密码表单中填入，登录和多因子验证仍需你操作。")
+                    Hint("加密保存在这台设备。导入课表和查询宿舍电量时，仅在学校统一认证的密码表单中填入，登录和多因子验证仍需你操作。")
                     EditorField(user, "学号", Modifier.fillMaxWidth()) { user = it }
                     OutlinedSecureTextField(password, Modifier.fillMaxWidth(),
                         label = { Text("密码") }, textObfuscationMode = TextObfuscationMode.Hidden,

@@ -5,10 +5,10 @@
 
 为南通大学学生设计的 Android 课程表。打开日程看下一节课，切到周表安排一整周。支持多课表、调休、整周实践和离线查看。
 
-**[下载 2.0.7 正式版 APK](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.0.7/NTU-Schedule-2.0.7.apk)**　·　[对应源码](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.0.7/NTU-Schedule-2.0.7-source.zip)　·　[最新发布](https://github.com/UWPBOOM/NtuSchedule/releases/latest)　·　[使用指南](docs/USAGE.md)　·　[更新日志](CHANGELOG.md)　·　[隐私说明](PRIVACY.md)
+**[下载 2.1.0 正式版 APK](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.1.0/NTU-Schedule-2.1.0.apk)**　·　[对应源码](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.1.0/NTU-Schedule-2.1.0-source.zip)　·　[最新发布](https://github.com/UWPBOOM/NtuSchedule/releases/latest)　·　[使用指南](docs/USAGE.md)　·　[更新日志](CHANGELOG.md)　·　[隐私说明](PRIVACY.md)
 
 > [!IMPORTANT]
-> **已安装 2.0.5 或 2.0.6 正式版的同学可直接覆盖安装**，无需卸载或重新导入课表。
+> **已安装 2.0.5、2.0.6 或 2.0.7 正式版的同学可直接覆盖安装**，无需卸载或重新导入课表。
 >
 > **从 1.x 升级前，请先保存手动课程、调休和个人设置。** 2.0.5 启用了新签名，无法覆盖安装旧正式版。卸载旧版会清除本机应用数据。请先截图或记录重要内容，再卸载、安装新版并重新导入课表。
 >
@@ -18,6 +18,18 @@
   <img width="31%" src="docs/screenshots/agenda.png" alt="日程中的课程进度与上课地点">
   <img width="31%" src="docs/screenshots/week.png" alt="周表与今日高亮">
   <img width="31%" src="docs/screenshots/layout.png" alt="自定义课程格子的对齐和尺寸">
+</p>
+
+## 2.1.0 新功能
+
+- 首页点设置旁的 **☰ → 宿舍电量**，可以选择宿舍、查询剩余电量、查看历史和最近七次读数。移植自 [NTU EcoCheck](https://github.com/UWPBOOM/NTU_EcoCheck)，沿用课程表主题和学校账号设置。
+- 点 **分享与导出**，可把本机安装的 APK 发给同学，或将当前课表另存为 JSON。分享 APK 不会附带课表。
+- 详见[宿舍电量使用指南](docs/USAGE.md#宿舍电量)和[分享与导出](docs/USAGE.md#分享与导出)。
+
+<p align="center">
+  <img width="31%" src="docs/screenshots/drawer.png" alt="首页侧栏中的宿舍电量入口">
+  <img width="31%" src="docs/screenshots/electricity.png" alt="在宿舍电量页面选择宿舍">
+  <img width="31%" src="docs/screenshots/share.png" alt="分享当前安装包或导出课表 JSON">
 </p>
 
 ## 开始使用
@@ -48,7 +60,7 @@
 
 ## 下载校验与开发
 
-- 安装包为 `NTU-Schedule-2.0.7.apk`，正式包名为 `com.example.ntuschedule`。可使用 [SHA256SUMS.txt](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.0.7/SHA256SUMS.txt) 核对下载文件。
+- 安装包为 `NTU-Schedule-2.1.0.apk`，正式包名为 `com.example.ntuschedule`。可使用 [SHA256SUMS.txt](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.1.0/SHA256SUMS.txt) 核对下载文件。
 - 从 2.0.5 起，正式签名证书的 SHA-256 指纹为 `6cc000cae6f1f49dc9673ae678c94a35a81d374454c821be7b74c72f808cb61a`。
 - [构建和测试](docs/BUILD.md) · [反馈问题](https://github.com/UWPBOOM/NtuSchedule/issues/new) · [17 条示例记录](docs/test-timetable.json)
 

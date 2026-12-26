@@ -12,6 +12,15 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.NtuSchedule"
         android:usesCleartextTraffic="false">
+        <provider
+            android:name=".InstallerProvider"
+            android:authorities="${applicationId}.apk"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/apk_paths" />
+        </provider>
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -17,7 +17,10 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 /** A channel belongs to one top-level login document and one user-initiated query. */
-internal class SchoolAutofill(private val vault: LoginVault) {
+internal class SchoolAutofill(
+    private val vault: LoginVault,
+    private val acceptsLogin: (String?) -> Boolean = PortalPolicy::isPasswordLogin
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session = 0
     private var task: Job? = null
@@ -39,7 +42,7 @@ internal class SchoolAutofill(private val vault: LoginVault) {
     fun fill(view: WebView, onFilled: () -> Unit) {
         reset()
         val page = view.url ?: return
-        if (!PortalPolicy.isPasswordLogin(page)) return
+        if (!acceptsLogin(page)) return
         val current = session
         fun active() = current == session && view.url == page && view.isAttachedToWindow &&
             vault.status.value == LoginStatus.ENABLED

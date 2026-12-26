@@ -1,5 +1,10 @@
 # 更新日志
 
+## [2.1.0](https://github.com/UWPBOOM/NtuSchedule/releases/tag/v2.1.0) · 2026-12-26
+
+- 首页新增 Material 3 侧栏，接入 EcoCheck 宿舍电量、宿舍选择和历史记录，沿用原有仪表盘与面板动效。主题、学校登录状态和自动填入统一由课程表管理。
+- 首页分享面板支持分享当前安装的 APK，以及单独导出当前课表 JSON。
+
 ## [2.0.7](https://github.com/UWPBOOM/NtuSchedule/releases/tag/v2.0.7) · 2026-12-26
 
 - 快速取消检查更新时，立即停止本次检查，底部弹窗平滑收起。选定更新来源后也会先保存选择，再收起弹窗。

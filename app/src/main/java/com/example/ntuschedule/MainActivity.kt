@@ -22,6 +22,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.example.ntuschedule.ui.theme.NtuScheduleTheme
+import com.ntu.electricity.EcoCheck
 
 val LocalRepo = staticCompositionLocalOf<CourseRepository> { error("Missing repository") }
 val LocalSchedule = compositionLocalOf<ScheduleData> { error("Missing schedule") }
@@ -85,8 +86,10 @@ internal fun ScheduleNavigation(nav: NavHostController) {
         predictivePopExitTransition = { _ -> returnExit }
     ) {
         page("schedule") {
-            ScheduleScreen(onImport = { go("import") }, onSettings = { go("settings") }, onProfile = { go("profile/$it") })
+            ScheduleScreen(onImport = { go("import") }, onSettings = { go("settings") },
+                onProfile = { go("profile/$it") }, onElectricity = { go("electricity") })
         }
+        page("electricity") { EcoCheck(onBack = back) }
         page("settings") {
             SettingsScreen(back, { go("appearance") }, { go("profile/$it") }, { go("about") },
                 { go("layout") }, { go("options") }, { go("bells/$it") }, { go("subjects") }, { go("backup") })

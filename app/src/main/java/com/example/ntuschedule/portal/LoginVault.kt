@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import com.example.ntuschedule.dataStore
 import java.security.KeyStore
@@ -20,8 +21,9 @@ import org.json.JSONArray
 enum class LoginStatus { LOADING, EMPTY, ENABLED, PAUSED, UNAVAILABLE }
 
 /** Adapted from EcoCheck. Only the university password form receives the decrypted message. */
-class LoginVault(context: Context, private val alias: String = "ntu_schedule_login_v1") {
-    private val store = context.applicationContext.dataStore
+class LoginVault internal constructor(private val store: DataStore<Preferences>, private val alias: String) {
+    constructor(context: Context) : this(context.applicationContext.dataStore, "ntu_schedule_login_v1")
+
     private val data = stringPreferencesKey("school_login_encrypted_v1")
     private val enabled = booleanPreferencesKey("school_login_enabled")
     private val oldUser = stringPreferencesKey("user_id")

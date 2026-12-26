@@ -47,16 +47,7 @@ fun BackupScreen(back: () -> Unit) {
     val repo = LocalRepo.current
     val context = LocalContext.current.applicationContext
     val state = viewModel<TransferState>()
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
-        if (uri != null) state.run("备份未完成，请确认文件位置可写、空间充足。") {
-            withContext(Dispatchers.IO) {
-                require(uri.scheme == "content")
-                val bytes = ScheduleBackup.from(data).encode().toByteArray()
-                checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
-            }
-            Toast.makeText(context, "课表备份已保存", Toast.LENGTH_SHORT).show()
-        }
-    }
+    val export = rememberScheduleExport(state)
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) state.run("无法识别此备份，请选择 NTU 课程表导出的 JSON 文件（不超过 4 MB）。教务文件请从首页导入。") {
             state.archive = withContext(Dispatchers.IO) { ScheduleBackup.read(readLocalFile(context, uri)) }
@@ -82,9 +73,7 @@ fun BackupScreen(back: () -> Unit) {
         SectionTitle("导出当前课表")
         Hint("备份包含课程、简称、作息、日期、调休和布局，还会保留主题色、日程卡片和命名预设。账号、密码、登录状态和壁纸不写入备份。", Modifier.padding(10.dp))
         Hint("JSON 文件中含有上课时间、地点和教师姓名，请存放在私密位置。", Modifier.padding(10.dp))
-        ActionButton("选择备份位置", Icons.Rounded.SaveAlt, !state.busy) {
-            export.launch("NtuSchedule-${LocalDate.now()}.json")
-        }
+        ActionButton("选择备份位置", Icons.Rounded.SaveAlt, !state.busy, export)
         SectionTitle("恢复到新课表")
         Hint("选择备份后可以核对内容、修改名称，再创建一份独立课表。现有课程会保留。", Modifier.padding(10.dp))
         FilledTonalButton(onClick = { load.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
@@ -120,8 +109,38 @@ fun BackupScreen(back: () -> Unit) {
             }
         }
     }
+    TransferError(state)
+}
+
+@Composable
+internal fun TransferError(state: TransferState) {
     state.message?.let { message ->
         AlertDialog(onDismissRequest = { state.message = null }, title = { Text("操作未完成") }, text = { Text(message) },
             confirmButton = { TextButton(onClick = { state.message = null }) { Text("知道了") } })
+    }
+}
+
+@Composable
+internal fun rememberScheduleExport(
+    state: TransferState, data: ScheduleData = LocalSchedule.current, onSaved: () -> Unit = {}
+): () -> Unit {
+    val context = LocalContext.current.applicationContext
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        if (uri != null) state.run("备份未完成，请确认文件位置可写、空间充足。") {
+            withContext(Dispatchers.IO) {
+                require(uri.scheme == "content")
+                val bytes = ScheduleBackup.from(data).encode().toByteArray()
+                checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
+            }
+            Toast.makeText(context, "课表备份已保存", Toast.LENGTH_SHORT).show()
+            onSaved()
+        }
+    }
+    return {
+        if (!state.busy) try {
+            export.launch("NtuSchedule-${LocalDate.now()}.json")
+        } catch (_: android.content.ActivityNotFoundException) {
+            state.message = "系统文件选择器不可用，请启用后重试。"
+        }
     }
 }
