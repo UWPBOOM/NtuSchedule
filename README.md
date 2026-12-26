@@ -1,14 +1,29 @@
-**本项目全程由 ChatGPT 6.3 Astra 构建。**
-
-距离上一次更新已经过去半年。很感慨不到半年的时间里，AI Agent发展如此壮大，如此迅猛。这次重写了整个应用，重新设计了界面和交互动效，优化了运行性能，也补上了不少实用功能。
 # NTU 课程表
 
-为南通大学学生设计的 Android 课程表。打开日程看下一节课，切到周表安排一整周。支持多课表、调休、整周实践和离线查看。
+**本项目全程由 ChatGPT 6.3 Astra 构建。**
 
-**[下载 2.1.0 正式版 APK](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.1.0/NTU-Schedule-2.1.0.apk)**　·　[对应源码](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.1.0/NTU-Schedule-2.1.0-source.zip)　·　[最新发布](https://github.com/UWPBOOM/NtuSchedule/releases/latest)　·　[使用指南](docs/USAGE.md)　·　[更新日志](CHANGELOG.md)　·　[隐私说明](PRIVACY.md)
+为南通大学学生设计的非官方 Android 课程表。导入教务课表，离线查看日程和周表，在 **EasierNTU** 侧栏查考试、找空闲教室、看宿舍电量。
+
+**[下载 2.2.0 正式版 APK](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.2.0/NTU-Schedule-2.2.0.apk)**　·　[对应源码](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.2.0/NTU-Schedule-2.2.0-source.zip)　·　[最新发布](https://github.com/UWPBOOM/NtuSchedule/releases/latest)　·　[使用指南](docs/USAGE.md)　·　[更新日志](CHANGELOG.md)　·　[隐私说明](PRIVACY.md)
+
+<p align="center">
+  <img width="31%" src="docs/screenshots/drawer.png" alt="EasierNTU 校园插画侧栏">
+  <img width="31%" src="docs/screenshots/exams.png" alt="考试安排与下一场倒计时，使用示例数据">
+  <img width="31%" src="docs/screenshots/room-filter.png" alt="查询空闲教室时选择校区和连续节次">
+</p>
+
+## 2.2.0 新功能
+
+打开首页的 **☰**，侧栏会显示今天的日期、当前课表的教学周和学期。校园插画会随应用切换[深色模式](docs/screenshots/drawer-dark.png)。
+
+- **[考试安排与倒计时](docs/USAGE.md#考试安排与倒计时)**　选好学期即可查看全部考试、考场和座号。下一场置顶，按北京时间倒计时。结果按学期缓存在本机，离线可查，不写入课表。
+- **[空闲教室](docs/USAGE.md#空闲教室)**　按校区、教学周、星期和节次查询。搜 `jx`、`jx084` 或“报告厅”都可以，支持部分名称和编号，忽略大小写、空格和连字符。可按座位数[筛选查询结果](docs/screenshots/room-results.png)，实际开放以现场为准。
+- **[重新登录](docs/USAGE.md#查询时需要重新登录)**　登录过期时，在学校页面点登录并完成验证，应用会沿用刚才的查询条件。
+
+## 安装与升级
 
 > [!IMPORTANT]
-> **已安装 2.0.5、2.0.6 或 2.0.7 正式版的同学可直接覆盖安装**，无需卸载或重新导入课表。
+> **已安装 2.0.5 至 2.1.0 正式版的同学可直接覆盖安装**，无需卸载或重新导入课表。
 >
 > **从 1.x 升级前，请先保存手动课程、调休和个人设置。** 2.0.5 启用了新签名，无法覆盖安装旧正式版。卸载旧版会清除本机应用数据。请先截图或记录重要内容，再卸载、安装新版并重新导入课表。
 >
@@ -20,17 +35,13 @@
   <img width="31%" src="docs/screenshots/layout.png" alt="自定义课程格子的对齐和尺寸">
 </p>
 
-## 2.1.0 新功能
+## 宿舍电量与分享
 
 - 首页点设置旁的 **☰ → 宿舍电量**，可以选择宿舍、查询剩余电量、查看历史和最近七次读数。移植自 [NTU EcoCheck](https://github.com/UWPBOOM/NTU_EcoCheck)，沿用课程表主题和学校账号设置。
 - 点 **分享与导出**，可把本机安装的 APK 发给同学，或将当前课表另存为 JSON。分享 APK 不会附带课表。
 - 详见[宿舍电量使用指南](docs/USAGE.md#宿舍电量)和[分享与导出](docs/USAGE.md#分享与导出)。
 
-<p align="center">
-  <img width="31%" src="docs/screenshots/drawer.png" alt="首页侧栏中的宿舍电量入口">
-  <img width="31%" src="docs/screenshots/electricity.png" alt="在宿舍电量页面选择宿舍">
-  <img width="31%" src="docs/screenshots/share.png" alt="分享当前安装包或导出课表 JSON">
-</p>
+[宿舍电量截图](docs/screenshots/electricity.png) · [分享与导出截图](docs/screenshots/share.png)
 
 ## 开始使用
 
@@ -60,7 +71,7 @@
 
 ## 下载校验与开发
 
-- 安装包为 `NTU-Schedule-2.1.0.apk`，正式包名为 `com.example.ntuschedule`。可使用 [SHA256SUMS.txt](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.1.0/SHA256SUMS.txt) 核对下载文件。
+- 安装包为 `NTU-Schedule-2.2.0.apk`，正式包名为 `com.example.ntuschedule`。可使用 [SHA256SUMS.txt](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.2.0/SHA256SUMS.txt) 核对下载文件。
 - 从 2.0.5 起，正式签名证书的 SHA-256 指纹为 `6cc000cae6f1f49dc9673ae678c94a35a81d374454c821be7b74c72f808cb61a`。
 - [构建和测试](docs/BUILD.md) · [反馈问题](https://github.com/UWPBOOM/NtuSchedule/issues/new) · [17 条示例记录](docs/test-timetable.json)
 
@@ -71,6 +82,10 @@
 © 2026 UWPBOOM。NTU 课程表采用 [GNU 通用公共许可证第 3 版](LICENSE)（仅限第 3 版，`GPL-3.0-only`）。第三方组件沿用各自的许可证。
 
 允许使用、修改和商业分发。分发修改版时须标明改动和日期，并按 GPLv3 授权。分发 APK 时须按许可证要求向接收者提供对应的完整源码。
+
+## 2.0 重写手记
+
+距离上一次更新已经过去半年。很感慨不到半年的时间里，AI Agent发展如此壮大，如此迅猛。这次重写了整个应用，重新设计了界面和交互动效，优化了运行性能，也补上了不少实用功能。
 
 ## 致谢
 

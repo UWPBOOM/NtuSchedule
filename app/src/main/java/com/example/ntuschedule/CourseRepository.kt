@@ -32,6 +32,7 @@ class CourseRepository(private val context: Context) {
         write {
             dao.initialize()
             store.edit { prefs ->
+                prefs.migrateExamCache()
                 if (prefs[Prefs.start] == null) {
                     val today = LocalDate.now()
                     prefs[Prefs.start] = (AcademicTerm.at(today).knownMonday ?: today.monday()).pickerMillis()

@@ -109,7 +109,7 @@ internal fun ShareSheet(example: ScheduleCalendar?, dismiss: () -> Unit) {
             if (state.busy) LoadingIndicator(Modifier.size(24.dp))
             else Icon(Icons.Rounded.ChevronRight, null)
         }
-        Hint("安装包不含个人数据。JSON 含课程、教师、地点和样式，不含学校账号、密码或宿舍信息。",
+        Hint("安装包不含个人数据。JSON 含课程、教师、地点和样式，不含学校账号、密码、考试安排或宿舍信息。",
             Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
     }
     TransferError(state)

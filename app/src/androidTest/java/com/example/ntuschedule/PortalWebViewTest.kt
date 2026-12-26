@@ -98,6 +98,172 @@ class PortalWebViewTest {
     }
     private fun query(manual: Boolean = false) = JSONObject(js("$script('2026','12',$manual,1,false,$reader)"))
 
+    private fun campusResult(request: CampusQuery): JSONObject {
+        val source = compose.activity.assets.open("campus.js").bufferedReader().use { it.readText() }
+        repeat(50) {
+            val result = JSONObject(js("$source(${request.params()})"))
+            if (!result.has("hint")) return result
+            Thread.sleep(160)
+        }
+        error("Campus query did not finish")
+    }
+
+    private val campusGrid = """
+        <table id="tabGrid"><tbody><tr class="jqgrow"><td>旧数据</td></tr></tbody></table>
+        <input class="ui-pg-input" value="1"><span id="sp_1_pager">1</span>
+        <button id="search_go">查询</button>
+    """
+
+    @Test fun roomSearchCollectsEveryPageAndChecksSelections() {
+        val request = CampusQuery(AcademicTerm(2026,3), RoomFilter(17,1,2,3,"啬园校区","多媒体教室"))
+        load("""
+            <select id="dm_cx"><option>2026-2027-2</option><option value="2026-3">2026-2027-1</option></select>
+            <select id="xqh_id"><option>启秀校区</option><option>啬园校区</option></select>
+            <select id="cdlb_id"><option>全部</option><option>多媒体教室</option></select>
+            <input id="cdmc" value="jx">
+            <table><thead id="selectTR_ZC"><tr><th class="selectTH">17</th></tr></thead></table>
+            <table><thead id="selectTR_XQJ"><tr><th class="selectTH">1</th></tr></thead></table>
+            <table><tr id="selectTR_JC"><th class="selectTH">1</th><th class="selectTH">2</th>
+            <th class="selectTH">3</th><th class="selectTH">4</th></tr></table>
+            $campusGrid<button id="next_pager">下一页</button>
+            <script>
+                for (const th of document.querySelectorAll('th')) th.onclick = () => {
+                    for (const e of th.parentElement.children) e.classList.add('ui-selected')
+                };
+                function show(page,name) {
+                    document.querySelector('.ui-pg-input').value=page;
+                    sp_1_pager.textContent=2;
+                    tabGrid.innerHTML='<tr class="jqgrow"><td aria-describedby="tabGrid_cdmc">'+name+
+                        '</td><td aria-describedby="tabGrid_xqmc">啬园校区</td></tr>';
+                }
+                search_go.onclick = () => {
+                    const periods = Array.from(document.querySelectorAll('#selectTR_JC .ui-selected')).map(e=>e.innerText);
+                    if (periods.join() === '2,3' && !cdmc.value && dm_cx.value==='2026-3')
+                        setTimeout(()=>show(1,'JX01-101'),120);
+                };
+                next_pager.onclick = () => setTimeout(()=>show(2,'JX03-109'),120);
+            </script>
+        """,request.url)
+        val rooms = CampusRoom.read(campusResult(request).toString())
+        assertEquals(2, rooms.size)
+        assertEquals("JX03-109", rooms.single { it.matches("jx03109") }.name)
+    }
+
+    @Test fun legacySelectHelpersAndChangingPageSizeDoNotLoseRooms() {
+        val request = CampusQuery(AcademicTerm(2026,3), RoomFilter(12,4,3,3,"启秀校区","全部"))
+        load("""
+            <select id="dm_cx"><option value="2026-3">2026-2027-1</option></select>
+            <select id="xqh_id"><option>啬园校区</option><option>启秀校区</option></select>
+            <select id="cdlb_id" multiple><option>全部</option><option selected>普通教室</option></select>
+            <table><thead id="selectTR_ZC"><tr><th class="selectTH">12</th></tr></thead></table>
+            <table><thead id="selectTR_XQJ"><tr><th class="selectTH">4</th></tr></thead></table>
+            <table><tr id="selectTR_JC"><th class="selectTH">3</th></tr></table>
+            $campusGrid<button id="next_pager">下一页</button>
+            <select class="ui-pg-selbox" id="size"><option>15</option><option>100</option></select>
+            <script>
+                Array.from = function(list) { return [String(list)]; };
+                function page(number, count, prefix) {
+                    document.querySelector('.ui-pg-input').value = number;
+                    sp_1_pager.textContent = size.value==='100' ? 2 : 7;
+                    var html = '';
+                    for (var i=0; i<count; i++) html += '<tr class="jqgrow"><td aria-describedby="tabGrid_cdmc">'+
+                        prefix+i+'</td><td aria-describedby="tabGrid_xqmc">启秀校区</td></tr>';
+                    tabGrid.innerHTML=html;
+                }
+                search_go.onclick = () => page(1,15,'old');
+                document.getElementById('size').onchange = () => setTimeout(()=>page(1,100,'SY-'),120);
+                next_pager.onclick = () => setTimeout(()=>page(2,2,'报告厅'),120);
+            </script>
+        """,request.url)
+        val rooms = CampusRoom.read(campusResult(request).toString())
+        assertEquals(102, rooms.size)
+        assertEquals(100, rooms.count { it.matches("sy") })
+        assertEquals(2, rooms.count { it.matches("报告") })
+        assertFalse(rooms.any { it.matches("old") })
+    }
+
+    private val examForm = """
+        <select id="cx_xnm"><option>2026-2027</option></select>
+        <select id="cx_xqm"><option value="12">2</option><option value="3">1</option></select>
+        $campusGrid
+    """
+
+    @Test fun examReadingUsesNamedColumnsAndDiscardsUnrelatedCells() {
+        val request = CampusQuery(AcademicTerm(2026,3))
+        load("""
+            $examForm
+            <script>
+            Array.from = function(options) { return [String(options)]; };
+            search_go.onclick=()=>{ if(cx_xqm.value==='3') tabGrid.innerHTML=
+                '<tr class="jqgrow"><td aria-describedby="tabGrid_kcmc">材料力学</td>'+
+                '<td aria-describedby="tabGrid_xnmc">2026-2027</td><td aria-describedby="tabGrid_xqmmc">1</td>'+
+                '<td aria-describedby="tabGrid_kssj">2026-12-25(10:30-12:30)</td>'+
+                '<td aria-describedby="tabGrid_other">private</td><td aria-describedby="tabGrid_zwh">07</td></tr>'; };
+            </script>
+        """,request.url)
+        val result = campusResult(request)
+        assertFalse(result.toString().contains("private"))
+        assertEquals("07", result.getJSONArray("rows").getJSONObject(0).getString("zwh"))
+    }
+
+    @Test fun emptyExamQueryNeverReturnsOldRows() {
+        val request = CampusQuery(AcademicTerm(2026,3))
+        load("""$examForm<script>search_go.onclick=()=>{ tabGrid.innerHTML='<tr><td>没有符合条件记录!</td></tr>'; }</script>""", request.url)
+        assertEquals(0, campusResult(request).getJSONArray("rows").length())
+    }
+
+    @Test fun campusReaderRejectsOtherPages() {
+        load(examForm, PortalPolicy.TIMETABLE)
+        assertTrue(campusResult(CampusQuery(AcademicTerm(2026,3))).has("error"))
+    }
+
+    @Test fun campusClientFromHomeReadsExamInsteadOfTimetable() {
+        val app = compose.activity.application as ScheduleApp
+        val request = CampusQuery(AcademicTerm(2026,3))
+        val state = AtomicReference(PortalStatus())
+        val payload = AtomicReference<String?>(null)
+        val home = "https://tdjw.ntu.edu.cn/jwglxt/xtgl/index_initMenu.html"
+        val client = PortalClient(request.term, app.repo.vault, state::set) { data, _ ->
+            payload.set(data)
+        }.forCampus(request)
+        compose.setContent {
+            AndroidView(modifier = Modifier.fillMaxSize(), factory = { context ->
+                val offline = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView, url: String?, icon: Bitmap?) =
+                        client.onPageStarted(view, url, icon)
+                    override fun onPageFinished(view: WebView, url: String?) = client.onPageFinished(view, url)
+                    override fun shouldInterceptRequest(view: WebView, resource: WebResourceRequest): WebResourceResponse {
+                        val html = when (resource.url.toString()) {
+                            home -> "<p>教务首页</p>"
+                            request.url -> """$examForm<script>
+                                search_go.onclick=()=>{tabGrid.innerHTML='<tr class="jqgrow">'+
+                                '<td aria-describedby="tabGrid_kcmc">工程力学</td>'+
+                                '<td aria-describedby="tabGrid_xnmc">2026-2027</td>'+
+                                '<td aria-describedby="tabGrid_xqmmc">1</td>'+
+                                '<td aria-describedby="tabGrid_kssj">2026-12-27(08:00-10:00)</td></tr>'};
+                                </script>"""
+                            else -> ""
+                        }
+                        return WebResourceResponse("text/html", "UTF-8", html.byteInputStream())
+                    }
+                }
+                object : WebView(context) {
+                    override fun loadUrl(url: String) {
+                        webViewClient = offline
+                        super.loadUrl(if (url == PortalPolicy.ENTRY) home else url)
+                    }
+                }.apply {
+                    settings.blockNetworkLoads = true
+                    client.attach(this)
+                }
+            }, onRelease = { client.dispose(); it.destroy() })
+        }
+        compose.waitUntil(15000) { payload.get() != null || state.get().stage == Stage.ERROR }
+        val exams = ExamList.read(payload.get())
+        assertEquals(state.get().hint, request.term, exams?.term)
+        assertEquals("工程力学", exams?.items?.single()?.course)
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     @Test fun staysOnSecondFactorUntilUserReturnsToAcademicHomeThenOpensOneTimetable() {
         val app = compose.activity.application as ScheduleApp

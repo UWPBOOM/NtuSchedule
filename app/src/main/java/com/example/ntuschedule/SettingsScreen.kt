@@ -61,7 +61,7 @@ fun SettingsScreen(back: () -> Unit, appearance: () -> Unit, profile: (String) -
             onClick = { profile(data.current.id) })
         SectionTitle("备份与恢复")
         SettingRow(Icons.Rounded.FolderCopy, "课表备份与恢复", "保存课程和样式，或从备份新建课表", onClick = backup)
-        SectionTitle("学校账号 · 课表与宿舍电量共用")
+        SectionTitle("学校账号 · 教务与宿舍电量共用")
         AccountSettings(showSession = true)
         SectionTitle("应用")
         SettingRow(Icons.Rounded.Info, "关于 NTU 课程表", "版本 ${BuildConfig.VERSION_NAME}", onClick = about)

@@ -87,9 +87,12 @@ internal fun ScheduleNavigation(nav: NavHostController) {
     ) {
         page("schedule") {
             ScheduleScreen(onImport = { go("import") }, onSettings = { go("settings") },
-                onProfile = { go("profile/$it") }, onElectricity = { go("electricity") })
+                onProfile = { go("profile/$it") }, onElectricity = { go("electricity") },
+                onExams = { go("exams") }, onRooms = { go("rooms") })
         }
         page("electricity") { EcoCheck(onBack = back) }
+        page("exams") { ExamScreen(back) }
+        page("rooms") { RoomScreen(back) }
         page("settings") {
             SettingsScreen(back, { go("appearance") }, { go("profile/$it") }, { go("about") },
                 { go("layout") }, { go("options") }, { go("bells/$it") }, { go("subjects") }, { go("backup") })

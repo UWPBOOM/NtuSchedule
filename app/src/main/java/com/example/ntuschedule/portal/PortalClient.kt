@@ -6,6 +6,8 @@ import android.net.http.SslError
 import android.os.SystemClock
 import android.webkit.*
 import com.example.ntuschedule.AcademicTerm
+import com.example.ntuschedule.BuildConfig
+import com.example.ntuschedule.CampusQuery
 import com.example.ntuschedule.CourseParser
 import com.example.ntuschedule.unscheduled
 import kotlinx.coroutines.*
@@ -36,6 +38,12 @@ class PortalClient(
     private var lastAutoPage: String? = null
     private var lastAutoAt = 0L
     private var current = PortalStatus()
+    private var campus: CampusQuery? = null
+    private var campusVisits = 0
+    private var renewed = false
+    private val purpose get() = campus?.title ?: "课表"
+
+    internal fun forCampus(request: CampusQuery?) = apply { campus = request }
 
     @SuppressLint("SetJavaScriptEnabled")
     fun attach(view: WebView, desktop: Boolean = false) {
@@ -94,15 +102,29 @@ class PortalClient(
             return fail("无法确认学校网址，已停止访问。")
         }
         current = PortalStatus(host = page.host, canRead = page.academic)
-        if (page.host == PortalPolicy.HOST) update(Stage.OPENING, "正在打开教务系统")
-        else update(Stage.VERIFY, "请在学校页面登录并完成验证，随后将自动查询课表。")
+        if (page.host != PortalPolicy.HOST || (page.academic && page.path.contains("login", true))) {
+            update(Stage.VERIFY, "请在学校页面登录并完成验证，随后将自动查询$purpose。")
+        } else update(Stage.OPENING, "正在打开教务系统")
     }
 
     override fun onPageFinished(view: WebView, url: String?) {
         if (closed || url == null || view.url?.substringBefore('#') != url.substringBefore('#')) return
         val page = PortalPolicy.navigation(url) ?: return
         if (page.upgrade) return
+        val request = campus
         when {
+            request != null && page.academic && page.path == request.path -> {
+                if (current.stage == Stage.OPENING) queryCampus(view, request)
+            }
+            request != null && page.home -> {
+                // A fresh SSO login may land back on the homepage after we already
+                // opened the query. Restore the original selection, but never loop.
+                if (campusVisits >= 2) return fail("未能进入$purpose，请重新登录或检查访问权限。")
+                campusVisits++
+                view.loadUrl(request.url)
+            }
+            request != null && page.academic && !page.path.contains("login", true) ->
+                fail("未能进入$purpose，请重新连接或稍后再试。")
             page.schedule -> if (current.stage == Stage.OPENING) {
                 // Some school versions navigate the entire frame on 查询. Do not click
                 // the query button again immediately on the resulting document.
@@ -117,10 +139,95 @@ class PortalClient(
                 update(Stage.MANUAL, "显示个人课表后，点击「读取本页」。")
             else -> {
                 // No countdown and no auto-submit on any authentication or verification screen.
-                update(Stage.VERIFY, "请在学校页面完成登录和验证，随后将自动查询课表。")
+                update(Stage.VERIFY, "请在学校页面完成登录和验证，随后将自动查询$purpose。")
                 if (PortalPolicy.isPasswordLogin(url)) fill.fill(view) {
-                    update(Stage.VERIFY, "已填入账号，请确认登录并完成学校验证。")
+                    update(Stage.VERIFY, "已填入账号，请点「登录」。验证后自动查询$purpose。")
                 }
+            }
+        }
+    }
+
+    private fun renewCampusSession(view: WebView) {
+        if (closed) return
+        if (renewed) return fail("教务登录已失效，请重新连接并完成登录。")
+        renewed = true
+        reset()
+        update(Stage.OPENING, "教务登录已失效，正在打开学校认证页")
+        view.loadUrl(PortalPolicy.ENTRY)
+    }
+
+    private fun queryCampus(view: WebView, request: CampusQuery) {
+        reset()
+        val token = generation
+        fun valid() = !closed && token == generation && PortalPolicy.navigation(view.url)?.let {
+            it.academic && it.path == request.path
+        } == true
+        update(Stage.QUERY, "正在查询$purpose")
+        task = scope.launch {
+            try {
+                val script = withContext(Dispatchers.IO) {
+                    view.context.assets.open("campus.js").bufferedReader().use { it.readText() }
+                }
+                val expression = """
+                    (function () {
+                        try { return $script(${request.params()}); }
+                        catch (_) {
+                            const phase = (window.__ntuCampusQuery || {}).phase;
+                            return {failure: Number.isInteger(phase) ? phase : -1};
+                        }
+                    })()
+                """.trimIndent()
+                val started = SystemClock.elapsedRealtime()
+                var misses = 0
+                while (valid()) {
+                    val result = view.evaluate(expression)
+                    if (!valid()) return@launch
+                    if (result == null) {
+                        if (++misses < 3) {
+                            delay(350)
+                            continue
+                        }
+                        fail("教务页面没有响应，请检查网络或切换网页模式后重试。")
+                        return@launch
+                    }
+                    misses = 0
+                    if (result.optBoolean("loginRequired")) {
+                        renewCampusSession(view)
+                        return@launch
+                    }
+                    if (result.has("failure")) {
+                        val step = when (result.optInt("failure")) {
+                            0, 1 -> "选择学期"
+                            2, 3 -> "设置查询条件"
+                            4 -> "读取分页结果"
+                            else -> "加载表格"
+                        }
+                        fail("教务页面在「$step」时出错，请稍后重试。")
+                        return@launch
+                    }
+                    if (result.has("error")) {
+                        fail(result.getString("error"))
+                        return@launch
+                    }
+                    if (result.has("rows")) {
+                        if (BuildConfig.DEBUG) android.util.Log.d("CampusCheck",
+                            "$purpose rows=${result.getJSONArray("rows").length()} elapsedMs=${SystemClock.elapsedRealtime() - started}")
+                        val payload = JSONObject().put("year", term.year).put("semester", term.semester)
+                            .put("updated", System.currentTimeMillis()).put("rows", result.getJSONArray("rows"))
+                        onPayload(payload.toString(), false)
+                        return@launch
+                    }
+                    if (SystemClock.elapsedRealtime() - started > 90_000L) {
+                        fail("等待教务系统超时，未保存不完整的结果。请重新查询。")
+                        return@launch
+                    }
+                    update(Stage.QUERY, result.optString("hint"))
+                    delay(300)
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                if (valid()) fail("无法读取$purpose，请稍后重试。")
             }
         }
     }
@@ -211,6 +318,12 @@ class PortalClient(
     }
 
     override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+        if (campus != null && response.statusCode == 401 && current.stage != Stage.VERIFY &&
+            PortalPolicy.navigation(request.url.toString())?.academic == true &&
+            (request.isForMainFrame || (current.stage == Stage.QUERY &&
+                request.url.path?.substringBeforeLast('/') == campus?.path?.substringBeforeLast('/')))) {
+            return renewCampusSession(view)
+        }
         if (request.isForMainFrame) fail("学校网站暂时无法处理请求（${response.statusCode}）。")
     }
 

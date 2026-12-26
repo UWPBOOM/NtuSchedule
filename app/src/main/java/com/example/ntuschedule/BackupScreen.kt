@@ -71,7 +71,7 @@ fun BackupScreen(back: () -> Unit) {
             CalendarArt(Modifier.size(82.dp))
         }
         SectionTitle("导出当前课表")
-        Hint("备份包含课程、简称、作息、日期、调休和布局，还会保留主题色、日程卡片和命名预设。账号、密码、登录状态和壁纸不写入备份。", Modifier.padding(10.dp))
+        Hint("备份包含课程、简称、作息、日期、调休和布局，还会保留主题色、日程卡片和命名预设。账号、密码、登录状态、考试缓存、宿舍电量和壁纸不写入备份。", Modifier.padding(10.dp))
         Hint("JSON 文件中含有上课时间、地点和教师姓名，请存放在私密位置。", Modifier.padding(10.dp))
         ActionButton("选择备份位置", Icons.Rounded.SaveAlt, !state.busy, export)
         SectionTitle("恢复到新课表")

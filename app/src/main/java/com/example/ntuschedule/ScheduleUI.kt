@@ -63,7 +63,8 @@ data class CourseHit(
 private enum class Panel { PROFILES, ADD, WEEKS, EDIT, SHARE }
 
 @Composable
-fun ScheduleScreen(onImport: () -> Unit, onSettings: () -> Unit, onProfile: (String) -> Unit, onElectricity: () -> Unit) {
+fun ScheduleScreen(onImport: () -> Unit, onSettings: () -> Unit, onProfile: (String) -> Unit, onElectricity: () -> Unit,
+                   onExams: () -> Unit = {}, onRooms: () -> Unit = {}) {
     val data = LocalSchedule.current
     val now = rememberScheduleClock()
     val today = now.toLocalDate()
@@ -92,7 +93,7 @@ fun ScheduleScreen(onImport: () -> Unit, onSettings: () -> Unit, onProfile: (Str
         panel = Panel.EDIT
     }
 
-    HomeDrawer(drawer, onElectricity) {
+    HomeDrawer(drawer, calendar.term, today, onElectricity, onExams, onRooms) {
         if (data.wallpaper.isNotEmpty()) {
             AsyncImage(model = data.wallpaper, contentDescription = null, contentScale = ContentScale.Crop,
                 alpha = data.options.wallpaperOpacity / 100f, modifier = Modifier.matchParentSize())

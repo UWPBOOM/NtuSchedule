@@ -25,6 +25,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.text.input.TextFieldState
@@ -245,7 +247,8 @@ internal fun readLocalFile(context: Context, uri: Uri): String {
 }
 
 @Composable
-private fun PortalScreen(term: AcademicTerm, onClose: () -> Unit, onPayload: (String, Boolean) -> Unit) {
+internal fun PortalScreen(term: AcademicTerm, onClose: () -> Unit, onPayload: (String, Boolean) -> Unit,
+                         campus: CampusQuery? = null) {
     val repo = LocalRepo.current
     val activity = requireNotNull(LocalActivity.current)
     var view by remember { mutableStateOf<WebView?>(null) }
@@ -265,7 +268,9 @@ private fun PortalScreen(term: AcademicTerm, onClose: () -> Unit, onPayload: (St
         onDispose { lifecycle.removeObserver(observer) }
     }
     val latest by rememberUpdatedState(onPayload)
-    val client = remember(attempt) { PortalClient(term, repo.vault, { status = it }, { payload, page -> latest(payload, page) }) }
+    val client = remember(attempt) {
+        PortalClient(term, repo.vault, { status = it }, { payload, page -> latest(payload, page) }).forCampus(campus)
+    }
     val failed = status.stage == Stage.ERROR
     DisposableEffect(Unit) {
         val window = activity.window
@@ -294,19 +299,35 @@ private fun PortalScreen(term: AcademicTerm, onClose: () -> Unit, onPayload: (St
         if (failed) Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             ActionButton("重新连接", Icons.Rounded.Refresh) { status = PortalStatus(); attempt++ }
         } else {
-            key(attempt) {
-                AndroidView(factory = { ctx ->
-                    PortalViewport(ctx).apply {
-                        view = browser
-                        whenReady { client.attach(it, desktop) }
+            val fetching = campus != null && (status.stage == Stage.QUERY || status.stage == Stage.OPENING)
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                key(attempt) {
+                    AndroidView(factory = { ctx ->
+                        PortalViewport(ctx).apply {
+                            view = browser
+                            whenReady { client.attach(it, desktop) }
+                        }
+                    }, modifier = Modifier.fillMaxSize().then(if (fetching)
+                        Modifier.alpha(0f).clearAndSetSemantics {} else Modifier), onRelease = { viewport ->
+                        client.dispose()
+                        if (view === viewport.browser) view = null
+                        viewport.release()
+                    })
+                }
+                if (fetching) Surface(Modifier.fillMaxSize()) {
+                    Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)) {
+                        Icon(if (campus.rooms == null) Icons.Rounded.Timer else Icons.Rounded.MeetingRoom,
+                            null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(campus.title, style = MaterialTheme.typography.headlineSmall)
+                        Text(campus.rooms?.label ?: term.label, style = MaterialTheme.typography.bodyMedium)
+                        LinearProgressIndicator(Modifier.fillMaxWidth(.76f))
+                        Hint(status.hint)
+                        TextButton(onClick = onClose) { Text("取消查询") }
                     }
-                }, modifier = Modifier.fillMaxWidth().weight(1f), onRelease = { viewport ->
-                    client.dispose()
-                    if (view === viewport.browser) view = null
-                    viewport.release()
-                })
+                }
             }
-            if (status.canRead) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            if (campus == null && status.canRead) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = { view?.let(client::openTimetable) }) { Text("打开课表页") }
                 TextButton(onClick = { view?.let { client.query(it, false) } },
@@ -319,7 +340,8 @@ private fun PortalScreen(term: AcademicTerm, onClose: () -> Unit, onPayload: (St
 
 @Composable
 fun AccountSettings(showSession: Boolean = false) {
-    val vault = LocalRepo.current.vault
+    val repo = LocalRepo.current
+    val vault = repo.vault
     val status by vault.status.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -344,7 +366,7 @@ fun AccountSettings(showSession: Boolean = false) {
     if (resetSession) AlertDialog(
         onDismissRequest = { resetSession = false },
         title = { Text("清除网页登录状态？") },
-        text = { Text("将退出教务和缴费平台，暂停自动填入。已导入课程、宿舍、查询记录和保存的账号会保留。") },
+        text = { Text("将退出教务和缴费平台，清除考试缓存并暂停自动填入。已导入课程、宿舍、电量记录和保存的账号会保留。") },
         confirmButton = {
             TextButton(onClick = {
                 resetSession = false
@@ -354,6 +376,7 @@ fun AccountSettings(showSession: Boolean = false) {
                         return@launch
                     }
                     WebStorage.getInstance().deleteAllData()
+                    repo.edit { it.clearExamCache() }
                     CookieManager.getInstance().removeAllCookies {
                         Toast.makeText(context, "网页登录状态已清除", Toast.LENGTH_SHORT).show()
                     }
@@ -370,7 +393,7 @@ fun AccountSettings(showSession: Boolean = false) {
             onDismissRequest = { show = false }, title = { Text("学校账号") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Hint("加密保存在这台设备。导入课表和查询宿舍电量时，仅在学校统一认证的密码表单中填入，登录和多因子验证仍需你操作。")
+                    Hint("加密保存在这台设备。查询教务信息和宿舍电量时，仅在学校统一认证的密码表单中填入，登录和多因子验证仍需你操作。")
                     EditorField(user, "学号", Modifier.fillMaxWidth()) { user = it }
                     OutlinedSecureTextField(password, Modifier.fillMaxWidth(),
                         label = { Text("密码") }, textObfuscationMode = TextObfuscationMode.Hidden,
