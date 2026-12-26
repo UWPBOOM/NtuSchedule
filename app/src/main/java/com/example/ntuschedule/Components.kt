@@ -47,14 +47,24 @@ fun Page(title: String, back: () -> Unit, content: @Composable ColumnScope.() ->
 }
 
 @Composable
-fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun Sheet(
+    onDismiss: () -> Unit,
+    closing: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val state = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     ModalBottomSheet(
         onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface,
-        sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
+        sheetState = state, sheetGesturesEnabled = !closing
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding()
             .padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+    }
+    if (closing) LaunchedEffect(state) {
+        // A fast tap can reverse the entrance while currentValue is still Hidden.
+        state.hide()
+        onDismiss()
     }
 }
 

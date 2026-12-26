@@ -32,13 +32,13 @@ class UpdateSettingsTest {
         }
     }
 
-    private fun show(check: suspend () -> ReleaseVersion): StateRestorationTester {
+    private fun show(reduceMotion: Boolean = false, check: suspend () -> ReleaseVersion): StateRestorationTester {
         val restore = StateRestorationTester(compose)
         restore.setContent {
             NtuScheduleTheme(0) {
                 Surface {
                     Page("关于", {}) {
-                        UpdateRows(source.value, { source.value = it }, { browser.openInBrowser(it) }) {
+                        UpdateRows(source.value, { source.value = it }, { browser.openInBrowser(it) }, reduceMotion) {
                             requests.add(it)
                             check()
                         }
@@ -47,6 +47,17 @@ class UpdateSettingsTest {
             }
         }
         return restore
+    }
+
+    private fun topOf(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
+
+    private fun withPausedClock(block: MainTestClock.() -> Unit) {
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.mainClock.block()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test fun defaultMirrorPassesOnlyTheOfficialApkPathToTheExternalBrowser() {
@@ -128,5 +139,121 @@ class UpdateSettingsTest {
             assertEquals(1, requests.size)
             assertTrue(opened.isEmpty())
         }
+    }
+
+    @Test fun quickCancelStopsTheCheckWhileTheSheetIsStillSlidingDown() {
+        val pending = CompletableDeferred<ReleaseVersion>()
+        val stopped = CompletableDeferred<Unit>()
+        show {
+            try {
+                pending.await()
+            } finally {
+                stopped.complete(Unit)
+            }
+        }
+        withPausedClock {
+            compose.onNodeWithText("检查更新").performClick()
+            // Tap on the first visible frame, before the entrance has settled.
+            advanceTimeUntil(timeoutMillis = 1200) { compose.onNodeWithText("取消").isDisplayed() }
+            compose.onNodeWithText("取消").assertIsDisplayed().performClick()
+            advanceTimeBy(48)
+            assertTrue(stopped.isCompleted)
+            val early = topOf("正在检查更新")
+            pending.complete(ReleaseVersion(20, 0, 10))
+            advanceTimeBy(64)
+            assertTrue(topOf("正在检查更新") > early)
+            compose.onNodeWithText("前往更新").assertDoesNotExist()
+        }
+        compose.onNodeWithText("正在检查更新").assertDoesNotExist()
+        compose.onNodeWithText("前往更新").assertDoesNotExist()
+        compose.runOnIdle { assertTrue(opened.isEmpty()) }
+    }
+
+    @Test fun selectedSourceIsSavedBeforeThePickerSlidesAway() {
+        show { error("Selecting a source must stay offline") }
+        compose.onNodeWithText("更新来源").performClick()
+        compose.onNodeWithText("ghproxy.net").performScrollTo().assertIsDisplayed()
+        val start = topOf("gh-proxy.com")
+        withPausedClock {
+            compose.onNodeWithText("ghproxy.net").performClick()
+            advanceTimeBy(96)
+            assertEquals(UpdateSource.GH_PROXY_NET, source.value)
+            assertTrue(topOf("gh-proxy.com") > start)
+        }
+        compose.onNodeWithText("ghproxy.net").assertDoesNotExist()
+        compose.onNodeWithText("镜像 · ghproxy.net").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(requests.isEmpty()) }
+    }
+
+    @Test fun slowCheckAnimatesTheResultAndSheetHeightInPlace() {
+        val pending = CompletableDeferred<ReleaseVersion>()
+        show { pending.await() }
+        compose.onNodeWithText("检查更新").performClick()
+        compose.onNodeWithText("正在检查更新").assertIsDisplayed()
+        val start = topOf("正在检查更新")
+        withPausedClock {
+            advanceTimeBy(1200)
+            pending.complete(ReleaseVersion.parse(BuildConfig.VERSION_NAME))
+            advanceTimeBy(80)
+            compose.onNodeWithText("正在检查更新").assertExists()
+            compose.onNodeWithText("未发现新版本").assertExists()
+            advanceTimeBy(48)
+            val middle = topOf("未发现新版本")
+            advanceTimeBy(400)
+            val end = topOf("未发现新版本")
+            assertTrue("Sheet positions: $start, $middle, $end", middle > start && middle < end)
+        }
+        compose.onNodeWithText("正在检查更新").assertDoesNotExist()
+        compose.onNodeWithText("未发现新版本").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(1, requests.size) }
+    }
+
+    @Test fun failureRetryAndSwitchSourceShareOneSheetWithoutAdditionalChecks() {
+        val pending = CompletableDeferred<ReleaseVersion>()
+        show {
+            if (requests.size == 1) throw IOException()
+            pending.await()
+        }
+        compose.onNodeWithText("检查更新").performClick()
+        compose.onNodeWithText("检查更新失败").assertIsDisplayed()
+        withPausedClock {
+            compose.onNodeWithText("重新检查").performClick()
+            advanceTimeBy(64)
+            compose.onNodeWithText("检查更新失败").assertExists()
+            compose.onNodeWithText("正在检查更新").assertExists()
+            advanceTimeBy(360)
+            pending.complete(ReleaseVersion(20, 0, 10))
+            advanceTimeBy(64)
+            compose.onNodeWithText("正在检查更新").assertExists()
+            compose.onNodeWithText("发现新版本 20.0.10").assertExists()
+            advanceTimeBy(360)
+            compose.onNodeWithText("切换来源").performClick()
+            advanceTimeBy(64)
+            compose.onNodeWithText("发现新版本 20.0.10").assertExists()
+            compose.onNodeWithText("gh-proxy.com").assertExists()
+        }
+        compose.onNodeWithText("ghproxy.net").performScrollTo().performClick()
+        compose.onNodeWithText("镜像 · ghproxy.net").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(2, requests.size)
+            assertTrue(opened.isEmpty())
+        }
+    }
+
+    @Test fun restoringThePickerWhileItIsClosingDoesNotReopenIt() {
+        val restore = show(reduceMotion = true) { error("Restoring the picker must stay offline") }
+        compose.onNodeWithText("更新来源").performClick()
+        compose.onNodeWithText("ghproxy.net").assertExists()
+        restore.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("ghproxy.net").performScrollTo().assertIsDisplayed()
+        withPausedClock {
+            compose.onNodeWithText("ghproxy.net").performClick()
+            advanceTimeBy(48)
+            compose.onNodeWithText("ghproxy.net").assertExists()
+            restore.emulateSavedInstanceStateRestore()
+        }
+        compose.onNodeWithText("ghproxy.net").assertDoesNotExist()
+        compose.onNodeWithText("镜像 · ghproxy.net").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(requests.isEmpty()) }
     }
 }

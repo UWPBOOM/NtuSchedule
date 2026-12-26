@@ -188,7 +188,8 @@ fun AboutScreen(back: () -> Unit) {
         }) {}
         UpdateRows(LocalSchedule.current.updateSource,
             onSelect = { source -> repo.edit { it[Prefs.updateSource] = source.host } },
-            openBrowser = { context.openInBrowser(it) })
+            openBrowser = { context.openInBrowser(it) },
+            reduceMotion = LocalSchedule.current.options.reduceMotion)
         SettingRow(Icons.Rounded.Gavel, "开源许可证", "GPL-3.0-only", 3, 4, onClick = { showLicense = true })
         Hint("© 2026 UWPBOOM", Modifier.align(Alignment.CenterHorizontally).padding(top = 24.dp))
     }
