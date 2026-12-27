@@ -18,7 +18,7 @@ class DailyUpdatesTest {
             lock.withLock { transform(data.value).also { data.value = it } }
     }
     private val store = MemoryStore()
-    private val latest = ReleaseVersion(99, 1, 2)
+    private val latest = ReleaseInfo(ReleaseVersion(99, 1, 2), "• 改进课表更新")
     private val prefs get() = store.data.value
 
     @Test fun concurrentForegroundAndBackgroundMakeOneRequestAndDismissalSurvivesReentry() = runBlocking {
@@ -37,8 +37,9 @@ class DailyUpdatesTest {
             }
         }
         assertEquals(1, calls)
-        assertEquals(UpdateNotice(500, latest, UpdateSource.GITHUB), prefs.updateNotice())
+        assertEquals(UpdateNotice(500, latest.version, UpdateSource.GITHUB, latest.notes), prefs.updateNotice())
         store.edit { it.clearUpdateNotice() }
+        assertNull(prefs[Prefs.pendingNotes])
         checkDaily(store, 500, true) { calls++; latest }
         assertNull(prefs.updateNotice())
         assertEquals(1, calls)
@@ -62,9 +63,9 @@ class DailyUpdatesTest {
     }
 
     @Test fun onlyNewerOfficialVersionsPromptAndSourceChangesInvalidateResponses() = runBlocking {
-        checkDaily(store, 1, true) { installedVersion }
+        checkDaily(store, 1, true) { ReleaseInfo(installedVersion) }
         assertNull(prefs.updateNotice())
-        checkDaily(store, 2, true) { ReleaseVersion(1,0,0) }
+        checkDaily(store, 2, true) { ReleaseInfo(ReleaseVersion(1,0,0)) }
         assertNull(prefs.updateNotice())
         checkDaily(store, 3, true) {
             store.edit { it[Prefs.updateSource] = UpdateSource.GITHUB.host }

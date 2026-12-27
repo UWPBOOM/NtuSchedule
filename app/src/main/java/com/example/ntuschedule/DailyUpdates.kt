@@ -9,6 +9,9 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.*
@@ -26,11 +29,12 @@ import kotlinx.coroutines.*
 
 private const val DAILY_JOB = 23001
 internal val installedVersion = ReleaseVersion.parse(BuildConfig.VERSION_NAME.removeSuffix("-preview"))
-internal data class UpdateNotice(val day: Long, val version: ReleaseVersion, val source: UpdateSource)
+internal data class UpdateNotice(val day: Long, val version: ReleaseVersion, val source: UpdateSource, val notes: String = "")
 
 internal fun MutablePreferences.clearUpdateNotice() {
     remove(Prefs.pendingVersion)
     remove(Prefs.pendingHost)
+    remove(Prefs.pendingNotes)
 }
 
 internal fun Preferences.updateNotice(): UpdateNotice? {
@@ -41,14 +45,14 @@ internal fun Preferences.updateNotice(): UpdateNotice? {
     if (source.host != host) return null
     val value = this[Prefs.pendingVersion] ?: return null
     val version = runCatching { ReleaseVersion.parse(value) }.getOrNull() ?: return null
-    return if (version > installedVersion) UpdateNotice(day, version, source) else null
+    return if (version > installedVersion) UpdateNotice(day, version, source, this[Prefs.pendingNotes].orEmpty()) else null
 }
 
 // JobScheduler and the foreground can race after a reboot. Claim the local day
 // in a single persisted edit before making any network request.
 internal suspend fun checkDaily(
     store: DataStore<Preferences>, day: Long, connected: Boolean,
-    lookup: suspend (UpdateSource) -> ReleaseVersion = UpdateChecker::latest
+    lookup: suspend (UpdateSource) -> ReleaseInfo = UpdateChecker::latest
 ) {
     if (!connected) return
     try {
@@ -60,13 +64,14 @@ internal suspend fun checkDaily(
             selected = UpdateSource.fromHost(prefs[Prefs.updateSource])
         }
         val source = selected ?: return
-        val version = lookup(source)
+        val (version, notes) = lookup(source)
         if (version <= installedVersion) return
         store.edit { prefs ->
             if (prefs[Prefs.autoUpdate] != false && prefs[Prefs.updateDay] == day &&
                 UpdateSource.fromHost(prefs[Prefs.updateSource]) == source) {
                 prefs[Prefs.pendingHost] = source.host
                 prefs[Prefs.pendingVersion] = version.toString()
+                if (notes.isNotBlank()) prefs[Prefs.pendingNotes] = notes
             }
         }
     } catch (cancel: CancellationException) {
@@ -159,9 +164,9 @@ internal fun UpdatePrompt(notice: UpdateNotice, dismiss: () -> Unit, open: (Stri
         icon = { Icon(Icons.Rounded.SystemUpdate, null) },
         title = { Text("发现新版本 ${notice.version}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("当前版本 ${BuildConfig.VERSION_NAME}。确认后将用默认浏览器下载正式版 APK。")
-                Hint("更新来源 · ${notice.source.label}")
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Hint("当前版本 ${BuildConfig.VERSION_NAME} · ${notice.source.label}")
+                ReleaseNotesCard(notice.version, notice.notes, open)
                 if (BuildConfig.VERSION_NAME.endsWith("-preview")) Hint("正式版与预览版可同时安装，数据相互独立。")
             }
         },

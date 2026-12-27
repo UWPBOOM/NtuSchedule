@@ -352,6 +352,9 @@ class ScheduleDeviceTest {
         compose.runOnIdle { draft.preview.value = schedule.copy(skipped = 1) }
         compose.onNodeWithText("覆盖当前课表").assertIsNotEnabled()
         compose.runOnIdle { draft.preview.value = schedule }
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasText("覆盖当前课表") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("覆盖当前课表").performScrollTo().performClick()
         compose.onNodeWithText("手动添加或修改的课程", substring = true).assertIsDisplayed()
         compose.onNode(hasText("取消") and hasAnySibling(hasText("确认覆盖"))).performClick()

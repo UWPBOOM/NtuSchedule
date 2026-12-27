@@ -48,7 +48,7 @@ class StabilityDeviceTest {
             old.version = 2
         }
         val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.migration2To3, AppDatabase.migration3To4).build()
+            .addMigrations(AppDatabase.migration2To3, AppDatabase.migration3To4, AppDatabase.migration4To5).build()
         try {
             val dao = db.appDao()
             val prefs = mutablePreferencesOf(Prefs.startFor("a") to start)
@@ -87,7 +87,7 @@ class StabilityDeviceTest {
             db.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_date")
             assertTrue(runCatching { dao.importSchedule(profile.id, revised, next + 1) }.isFailure)
             assertEquals(before, dao.schedules().first())
-            assertEquals(1, dao.importSchedule(profile.id, revised, next))
+            assertEquals(1, dao.importSchedule(profile.id, revised, next).count)
             val after = dao.schedules().first().single()
             assertEquals(next, after.profile.startMillis)
             assertEquals("新课程", after.courses.single().name)

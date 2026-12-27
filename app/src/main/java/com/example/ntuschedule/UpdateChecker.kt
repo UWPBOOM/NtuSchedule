@@ -33,6 +33,8 @@ internal data class ReleaseVersion(val major: Int, val minor: Int, val patch: In
     }
 }
 
+internal data class ReleaseInfo(val version: ReleaseVersion, val notes: String = "")
+
 internal enum class UpdateSource(val host: String) {
     GH_PROXY("gh-proxy.com"),
     GH_PROXY_NET("ghproxy.net"),
@@ -49,14 +51,14 @@ internal enum class UpdateSource(val host: String) {
     fun apkUrl(version: ReleaseVersion) =
         route("$PROJECT_URL/releases/download/v$version/NTU-Schedule-$version.apk")
 
-    fun parseRelease(body: String): ReleaseVersion {
+    fun parseRelease(body: String): ReleaseInfo {
         if (this == GH_PROXY_NET) {
             // Some releases also list source archives, preview and unsigned builds.
             val version = body.removePrefix("\uFEFF").lineSequence().filter { it.isNotBlank() }
                 .map { requireNotNull(checksum.matchEntire(it.trim())).groupValues[1] }
                 .mapNotNull { apkName.matchEntire(it)?.groupValues?.get(1) }
                 .singleOrNull()
-            return ReleaseVersion.parse(requireNotNull(version))
+            return ReleaseInfo(ReleaseVersion.parse(requireNotNull(version)))
         }
         val release = JSONObject(body)
         require(!release.getBoolean("draft") && !release.getBoolean("prerelease"))
@@ -68,7 +70,7 @@ internal enum class UpdateSource(val host: String) {
             val asset = assets.getJSONObject(index)
             asset.optString("name") == "NTU-Schedule-$version.apk" && asset.optString("state") == "uploaded"
         })
-        return version
+        return ReleaseInfo(version, releaseNotes(release.opt("body") as? String))
     }
 
     companion object {
@@ -81,7 +83,7 @@ internal enum class UpdateSource(val host: String) {
 internal object UpdateChecker {
     private const val MAX_BYTES = 256 * 1024
 
-    suspend fun latest(source: UpdateSource): ReleaseVersion = withContext(Dispatchers.IO) {
+    suspend fun latest(source: UpdateSource): ReleaseInfo = withContext(Dispatchers.IO) {
         withTimeoutOrNull(12_000) {
             var url = URL(source.metadataUrl)
             repeat(4) {

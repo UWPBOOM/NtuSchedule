@@ -44,33 +44,60 @@ private fun Course.changeLabel(next: Course): String {
 internal class MergeReview(open: Boolean = false, ids: IntArray = intArrayOf()) {
     var details by mutableStateOf(open)
     var selected by mutableStateOf(ids)
+    var protect by mutableStateOf(true)
+    var choices by mutableStateOf(intArrayOf())
+    var matching by mutableStateOf(false)
+    fun pairs() = choices.toPairs()
 }
 
 @Composable
 internal fun rememberMergeReview(vararg inputs: Any): MergeReview = rememberSaveable(*inputs,
-    saver = listSaver(save = { listOf(it.details, it.selected) },
-        restore = { MergeReview(it[0] as Boolean, it[1] as IntArray) })) { MergeReview() }
+    saver = listSaver(save = { listOf(it.details, it.selected, it.protect, it.choices, it.matching) },
+        restore = { values ->
+            MergeReview(values[0] as Boolean, values[1] as IntArray).also {
+                it.protect = values[2] as Boolean
+                it.choices = values[3] as IntArray
+                it.matching = values[4] as Boolean
+            }
+        })) { MergeReview() }
 
 @Composable
 internal fun MergePreview(
     profile: ScheduleProfile, calendar: ScheduleCalendar, incoming: ParsedSchedule, monday: LocalDate,
-    busy: Boolean, review: MergeReview, onSave: (ScheduleMerge, Set<Int>) -> Unit
+    busy: Boolean, review: MergeReview, moves: List<ScheduleAdjustment>, keepMissing: Boolean,
+    onSave: (ScheduleMerge, Set<Int>) -> Unit
 ) {
-    key(profile, calendar.courses, calendar.term.start, incoming) {
+    key(profile, calendar.courses, calendar.term.start, incoming, review.choices) {
+        val choices = review.pairs()
         val plan by produceState<ScheduleMerge?>(null) {
             value = withContext(Dispatchers.Default) {
-                ScheduleMerge.compare(profile, calendar.term.start, calendar.courses, incoming)
+                ScheduleMerge.compare(profile, calendar.term.start, calendar.courses, incoming, choices)
             }
         }
         val ready = plan
         if (ready == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-        else MergeSummary(ready, monday, busy, review) { onSave(ready, it) }
+        else {
+            MatchReview(ready, review, busy)
+            if (!ready.needsChoice) {
+                val accepted = review.selected.toSet()
+                val conflicts by key(ready, review.selected, keepMissing, monday, moves) {
+                    produceState<List<ScheduleConflict>?>(null) {
+                        value = withContext(Dispatchers.Default) {
+                            newScheduleConflicts(ready.before, ready.merged(accepted, keepMissing), ready.previousMonday, monday, moves)
+                        }
+                    }
+                }
+                val checked = conflicts
+                if (checked != null) ConflictWarning(checked)
+                MergeSummary(ready, monday, busy || checked == null, review, keepMissing) { onSave(ready, it) }
+            }
+        }
     }
 }
 
 @Composable
 internal fun MergeSummary(
-    plan: ScheduleMerge, monday: LocalDate, busy: Boolean, review: MergeReview, save: (Set<Int>) -> Unit
+    plan: ScheduleMerge, monday: LocalDate, busy: Boolean, review: MergeReview, keepMissing: Boolean = false, save: (Set<Int>) -> Unit
 ) {
     val accepted = review.selected.toSet()
     val colors = MaterialTheme.colorScheme
@@ -91,7 +118,9 @@ internal fun MergeSummary(
                     val counts = buildList {
                         add(Triple("新增", plan.additions, colors.primary))
                         add(Triple("调整", plan.adjustments - unresolved.count { it.adjusted }, colors.tertiary))
-                        add(Triple("取消", plan.removals - unresolved.count { !it.adjusted }, colors.error))
+                        val preserved = if (keepMissing) plan.changes.count { it.incoming == null && !it.legacy } else 0
+                        add(Triple("取消", plan.removals - unresolved.count { !it.adjusted } - preserved, colors.error))
+                        if (preserved > 0) add(Triple("保留", preserved, colors.primary))
                         if (unresolved.isNotEmpty()) add(Triple("待核对", unresolved.size, colors.onSurfaceVariant))
                     }
                     for ((label, n, tint) in counts) {
@@ -114,6 +143,7 @@ internal fun MergeSummary(
                     val (label, tint) = when {
                         old == null -> "新增" to colors.primary
                         change.legacy && old.id !in accepted -> "待核对" to colors.onSurfaceVariant
+                        next == null && keepMissing && !change.legacy -> "保留" to colors.primary
                         next == null -> "取消" to colors.error
                         else -> "调整" to colors.tertiary
                     }
@@ -131,9 +161,10 @@ internal fun MergeSummary(
                 color = colors.error, style = MaterialTheme.typography.bodyMedium)
             if (plan.manualCount > 0) Hint("保留手动添加的 ${plan.manualCount} 条课程。")
             if (plan.editedCount > 0) Hint("保留 ${plan.editedCount} 条课程的个人修改。")
+            if (keepMissing && plan.legacyCount > 0) Hint("手动勾选移除的旧记录不受缺失保护。")
             if (hasLegacy) Hint("旧版未记录课程来源。完全一致的课程会标记为已导入。")
             if (plan.legacyCount > 0) {
-                Hint("旧记录已勾选 ${accepted.size} / ${plan.legacyCount} 条。未勾选的旧课将作为手动课程保留，可能与新课重复。")
+                Hint("旧记录已勾选 ${accepted.size} / ${plan.legacyCount} 条。未勾选的旧课会保留，可能与新课重复。")
             }
             if (count > 0) TextButton({ review.details = true }, Modifier.align(Alignment.End), enabled = !busy) {
                 Text("查看详情")
@@ -142,7 +173,8 @@ internal fun MergeSummary(
         }
     }
     if (count > 0 || dateChanged || hasLegacy) {
-        ActionButton("确认更新", Icons.Rounded.Check, !busy) { save(accepted) }
+        Hint("更新前会自动保存一份课表，可在课表设置中恢复。")
+        ActionButton("确认更新", Icons.Rounded.Check, !busy && !plan.needsChoice) { save(accepted) }
     }
     if (review.details) AlertDialog(
         onDismissRequest = { review.details = false },
@@ -151,7 +183,7 @@ internal fun MergeSummary(
             LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(plan.changes) { change ->
                     val id = change.previous?.id
-                    ChangeDetails(change, id in accepted) { checked ->
+                    ChangeDetails(change, id in accepted, keepMissing) { checked ->
                         if (id != null) review.selected = (if (checked) accepted + id else accepted - id).toIntArray()
                     }
                     HorizontalDivider(Modifier.padding(top = 12.dp))
@@ -163,12 +195,13 @@ internal fun MergeSummary(
 }
 
 @Composable
-private fun ChangeDetails(change: CourseChange, selected: Boolean, select: (Boolean) -> Unit) {
+private fun ChangeDetails(change: CourseChange, selected: Boolean, keepMissing: Boolean, select: (Boolean) -> Unit) {
     val (old, next, applied) = change
     val colors = MaterialTheme.colorScheme
     val (label, tint) = when {
         old == null -> "新增" to colors.primary
         change.legacy && !selected -> "待核对" to colors.onSurfaceVariant
+        next == null && keepMissing && !change.legacy -> "保留" to colors.primary
         next == null -> "取消" to colors.error
         else -> "调整" to colors.tertiary
     }
@@ -177,6 +210,7 @@ private fun ChangeDetails(change: CourseChange, selected: Boolean, select: (Bool
         if (old != null) {
             if (next != null && old.name != next.name) Text("原课程  ${old.title}")
             Hint("原安排  ${old.summary()}")
+            change.alsoPrevious.forEach { Hint("合并前  ${it.summary()}") }
         }
         if (next != null) Text("新安排  ${next.summary()}", style = MaterialTheme.typography.bodyMedium)
         if (change.legacy) {
@@ -187,6 +221,8 @@ private fun ChangeDetails(change: CourseChange, selected: Boolean, select: (Bool
                 Spacer(Modifier.width(8.dp))
                 Text(option, style = MaterialTheme.typography.labelLarge)
             }
+        } else if (keepMissing && next == null) {
+            Hint("本次未读取到，原安排将保留。")
         } else if (change.protectedEdit && applied != null) {
             if (next == null) Hint("这门课有个人修改，将转为手动课程保留。")
             else Text("保留个人修改后  ${applied.title}\n${applied.summary()}", color = colors.primary)

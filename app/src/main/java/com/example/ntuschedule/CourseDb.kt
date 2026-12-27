@@ -100,6 +100,81 @@ interface AppDao {
     @Query("DELETE FROM courses WHERE profileId = :profileId")
     suspend fun deleteCourses(profileId: String)
 
+    @Query("SELECT * FROM ignored_courses WHERE profileId = :id AND year = :year AND semester = :semester ORDER BY id")
+    fun ignored(id: String, year: Int, semester: Int): Flow<List<IgnoredCourse>>
+
+    @Query("SELECT * FROM ignored_courses WHERE profileId = :id ORDER BY id")
+    suspend fun allIgnored(id: String): List<IgnoredCourse>
+
+    @Insert
+    suspend fun insertIgnored(rows: List<IgnoredCourse>)
+
+    @Query("DELETE FROM ignored_courses WHERE profileId = :id AND id = :ignoredId")
+    suspend fun unignore(id: String, ignoredId: Long)
+
+    @Query("DELETE FROM ignored_courses WHERE profileId = :id AND year = :year AND semester = :semester")
+    suspend fun clearIgnoredTerm(id: String, year: Int, semester: Int)
+
+    @Query("DELETE FROM ignored_courses WHERE profileId = :id")
+    suspend fun clearIgnored(id: String)
+
+    @Transaction
+    suspend fun ignore(course: Course, monday: Long) {
+        val term = checkedTerm(monday)
+        require(course.source != MANUAL)
+        val current = profile(course.profileId) ?: throw StaleSchedule()
+        if (current.startMillis != null && current.startMillis != monday ||
+            course !in existing(current.id)) throw StaleSchedule()
+        insertIgnored(listOf(IgnoredCourse(profileId = current.id, year = term.year,
+            semester = term.semester, course = course)))
+        remove(course)
+    }
+
+    // The monotonic primary key also orders updates made within one millisecond.
+    @Query("SELECT * FROM schedule_snapshots WHERE profileId = :id ORDER BY id DESC")
+    fun history(id: String): Flow<List<ScheduleSnapshot>>
+
+    @Query("DELETE FROM schedule_snapshots WHERE profileId = :id")
+    suspend fun clearHistory(id: String)
+
+    @Query("SELECT * FROM schedule_snapshots WHERE profileId = :id AND id = :snapshotId")
+    suspend fun snapshot(id: String, snapshotId: Long): ScheduleSnapshot?
+
+    @Query("SELECT * FROM snapshot_courses WHERE snapshotId = :snapshotId ORDER BY position")
+    suspend fun snapshotRows(snapshotId: Long): List<SnapshotCourse>
+
+    @Insert
+    suspend fun insertSnapshot(snapshot: ScheduleSnapshot): Long
+
+    @Insert
+    suspend fun insertSnapshotCourses(rows: List<SnapshotCourse>)
+
+    @Query("""DELETE FROM schedule_snapshots WHERE profileId = :id AND id NOT IN
+        (SELECT id FROM schedule_snapshots WHERE profileId = :id ORDER BY id DESC LIMIT 3)""")
+    suspend fun trimHistory(id: String)
+
+    @Transaction
+    suspend fun restoreSnapshot(id: String, snapshotId: Long, previousMonday: Long? = null): Int {
+        val target = profile(id) ?: throw StaleSchedule()
+        val entry = snapshot(id, snapshotId) ?: throw StaleSchedule()
+        // Read the selected rows before saving the current state, which may evict this entry.
+        val items = snapshotRows(snapshotId)
+        val (visible, hidden) = items.partition { it.ignoredId == null }
+        check(visible.size == entry.courseCount && hidden.size == entry.ignoredCount)
+        check(items.all { it.course.profileId == id })
+        val ignored = hidden.map {
+            IgnoredCourse(checkNotNull(it.ignoredId), id, checkNotNull(it.year),
+                checkNotNull(it.semester), it.course)
+        }
+        saveSnapshot(target, existing(id), previousMonday, overwrite = false, restored = true)
+        deleteCourses(id)
+        clearIgnored(id)
+        insertCourses(visible.map { it.course })
+        insertIgnored(ignored)
+        check(setStart(id, entry.startMillis) == 1)
+        return visible.size
+    }
+
     @Transaction
     suspend fun insertCopy(profile: ScheduleProfile, courses: List<Course>) {
         insert(profile)
@@ -108,22 +183,36 @@ interface AppDao {
 
     // Both writes and the observable snapshot share Room's transaction boundary.
     @Transaction
-    suspend fun importSchedule(id: String, schedule: ParsedSchedule, monday: Long): Int {
-        val date = monday.pickerDate()
-        require(date == date.monday() && date.pickerMillis() == monday && date.year in 1900..2100)
-        val count = replaceCourses(id, schedule)
+    suspend fun importSchedule(
+        id: String, schedule: ParsedSchedule, monday: Long,
+        expectedProfile: ScheduleProfile? = null, expectedCourses: List<Course>? = null,
+        expectedIgnored: List<IgnoredCourse>? = null, previousMonday: Long? = null
+    ): ScheduleWrite {
+        val term = checkedTerm(monday)
+        require(schedule.canReplace)
+        val current = profile(id) ?: throw StaleSchedule()
+        val before = existing(id)
+        if (expectedProfile != null && current != expectedProfile ||
+            expectedCourses != null && before != expectedCourses.sortedBy { it.id }) throw StaleSchedule()
+        val snapshot = saveSnapshot(current, before, previousMonday, overwrite = true, term = term, expectedIgnored = expectedIgnored)
+        clearIgnoredTerm(id, term.year, term.semester)
+        val count = replaceRows(id, before, schedule)
         check(setStart(id, monday) == 1)
-        return count
+        return ScheduleWrite(count, snapshot)
     }
 
     @Transaction
-    suspend fun mergeSchedule(plan: ScheduleMerge, acceptedLegacy: Set<Int>, monday: Long): Int {
-        val date = monday.pickerDate()
-        require(date == date.monday() && date.pickerMillis() == monday && date.year in 1900..2100)
-        require(plan.previousMonday in AcademicTerm.at(date))
+    suspend fun mergeSchedule(
+        plan: ScheduleMerge, acceptedLegacy: Set<Int>, monday: Long,
+        keepMissing: Boolean = false, expectedIgnored: List<IgnoredCourse>? = null
+    ): ScheduleWrite {
+        val term = checkedTerm(monday)
+        require(plan.previousMonday in term && !plan.needsChoice)
         val id = plan.target.id
         if (profile(id) != plan.target || existing(id) != plan.before) throw StaleSchedule()
-        val merged = plan.merged(acceptedLegacy)
+        val merged = plan.merged(acceptedLegacy, keepMissing)
+        val snapshot = saveSnapshot(plan.target, plan.before, plan.previousMonday.pickerMillis(), overwrite = false,
+            term = term, expectedIgnored = expectedIgnored)
         val keep = merged.filter { it.id != 0 }.associateBy { it.id }
         for (old in plan.before) {
             val next = keep[old.id]
@@ -131,24 +220,38 @@ interface AppDao {
         }
         insertCourses(merged.filter { it.id == 0 })
         check(setStart(id, monday) == 1)
-        return merged.size
+        return ScheduleWrite(merged.size, snapshot)
     }
 
     @Transaction
     suspend fun replaceCourses(profileId: String, schedule: ParsedSchedule): Int {
-        require(schedule.canReplace && exists(profileId))
-        val colors = existing(profileId).associateTo(mutableMapOf()) { it.name to it.colorIndex }
-        val fresh = schedule.courses.map {
-            val index = colors.getOrPut(it.name) { colors.size }
-            it.copy(profileId = profileId, id = 0, colorIndex = index, source = IMPORTED)
-        }.distinct()
-        deleteCourses(profileId)
-        insertCourses(fresh)
-        return fresh.size
+        require(schedule.canReplace)
+        val current = requireNotNull(profile(profileId))
+        val before = existing(profileId)
+        saveSnapshot(current, before, previousMonday = null, overwrite = true)
+        return replaceRows(profileId, before, schedule)
     }
 }
 
-@Database(entities = [Course::class, ScheduleProfile::class], version = 4, exportSchema = false)
+private suspend fun AppDao.replaceRows(profileId: String, before: List<Course>, schedule: ParsedSchedule): Int {
+    val colors = before.associateTo(mutableMapOf()) { it.name to it.colorIndex }
+    val fresh = schedule.courses.map {
+        val index = colors.getOrPut(it.name) { colors.size }
+        it.copy(profileId = profileId, id = 0, colorIndex = index, source = IMPORTED)
+    }.distinct()
+    deleteCourses(profileId)
+    insertCourses(fresh)
+    return fresh.size
+}
+
+private fun checkedTerm(monday: Long): AcademicTerm {
+    val date = monday.pickerDate()
+    require(date == date.monday() && date.pickerMillis() == monday && date.year in 1900..2100)
+    return AcademicTerm.at(date)
+}
+
+@Database(entities = [Course::class, ScheduleProfile::class, IgnoredCourse::class,
+    ScheduleSnapshot::class, SnapshotCourse::class], version = 5, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun appDao(): AppDao
 
@@ -165,8 +268,12 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val migration4To5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) = createHistoryTables(db)
+        }
+
         fun open(context: Context) = Room.databaseBuilder(
             context.applicationContext, AppDatabase::class.java, "schedule_database"
-        ).addMigrations(migration2To3, migration3To4).build()
+        ).addMigrations(migration2To3, migration3To4, migration4To5).build()
     }
 }

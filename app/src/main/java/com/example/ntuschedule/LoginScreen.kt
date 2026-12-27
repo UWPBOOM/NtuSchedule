@@ -52,7 +52,10 @@ internal class ImportDraft : ViewModel() {
 }
 
 @Composable
-fun LoginScreen(back: () -> Unit) {
+fun LoginScreen(back: () -> Unit) = LoginScreen(back, null)
+
+@Composable
+internal fun LoginScreen(back: () -> Unit, onUpdated: ((String, Long, String) -> Unit)?) {
     val data = LocalSchedule.current
     val repo = LocalRepo.current
     val context = LocalContext.current
@@ -76,7 +79,7 @@ fun LoginScreen(back: () -> Unit) {
     var yearPicker by remember { mutableStateOf(false) }
     val draft = viewModel<ImportDraft>()
     var preview by draft.preview
-    var confirmOverwrite by remember { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var source by draft.source
@@ -108,19 +111,22 @@ fun LoginScreen(back: () -> Unit) {
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) parse("本地文件", local = true) { readLocalFile(context, uri) }
     }
-    fun save(result: ParsedSchedule, merge: ScheduleMerge? = null, accepted: Set<Int> = emptySet()) {
+    fun save(result: ParsedSchedule, checked: ImportReview, merge: ScheduleMerge? = null,
+             accepted: Set<Int> = emptySet(), keepMissing: Boolean = false) {
         val monday = start ?: return
         if (busy || !result.canReplace || monday.pickerDate() !in term) return
         busy = true
         val id = data.current.id
         scope.launch {
             try {
-                val count = if (merge == null) repo.dao.importSchedule(id, result, monday)
-                    else repo.dao.mergeSchedule(merge, accepted, monday)
+                val (count, snapshotId) = if (merge == null) repo.dao.importSchedule(id, result, monday, data.current,
+                    data.calendar.courses, checked.ignored, data.calendar.term.start.pickerMillis())
+                    else repo.dao.mergeSchedule(merge, accepted, monday, keepMissing, checked.ignored)
                 val message = if (merge == null) "已导入 $count 条课程记录" else "更新完成，共 $count 条课程记录"
-                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 preview = null
                 back()
+                if (snapshotId != null && onUpdated != null) onUpdated(id, snapshotId, message)
+                else Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             } catch (_: StaleSchedule) {
                 error = "课表已发生变化，请重新核对后再更新。"
             } catch (e: CancellationException) {
@@ -133,7 +139,7 @@ fun LoginScreen(back: () -> Unit) {
 
     Box(Modifier.fillMaxSize()) {
         if (browsing) {
-            PortalScreen(term, onClose = { browsing = false }, onPayload = { payload, fromPage ->
+            PortalScreen(term, querySignal = retry, onClose = { browsing = false }, onPayload = { payload, fromPage ->
                 val label = if (fromPage) "网页当前课表 · 请核对网页所选学期" else "${term.yearLabel} 学年 · ${term.semesterLabel}"
                 parse(label) { payload }
             })
@@ -183,7 +189,25 @@ fun LoginScreen(back: () -> Unit) {
         }
     }
     preview?.let { result ->
-        val review = rememberMergeReview(result, data.current, data.calendar.courses)
+        val id = data.current.id
+        val calendar = data.calendar
+        val previous = calendar.term.start
+        val moves = data.moves(id)
+        val monday = start?.pickerDate()
+        val sameTerm = previous in term && (result.firstMonday == null || result.firstMonday in term)
+        val ignored by key(id, term) {
+            remember { repo.dao.ignored(id, term.year, term.semester) }.collectAsStateWithLifecycle(initialValue = null)
+        }
+        val checked by key(result, data.current, calendar.courses, previous, monday, moves, sameTerm, ignored) {
+            val hidden = ignored
+            produceState<ImportReview?>(null) {
+                if (hidden != null && monday != null) value = withContext(Dispatchers.Default) {
+                    reviewImport(calendar.courses, result, hidden, previous, monday, moves, sameTerm)
+                }
+            }
+        }
+        val review = rememberMergeReview(result, data.current, calendar.courses, previous, monday ?: LocalDate.MIN, ignored.orEmpty())
+        var confirmOverwrite by remember(result, checked) { mutableStateOf(false) }
         Sheet({ if (!busy) preview = null }) {
             SheetTitle("核对课程")
             Text("${result.subjects} 门课程 · ${result.courses.size} 条记录", style = MaterialTheme.typography.titleLarge)
@@ -213,23 +237,38 @@ fun LoginScreen(back: () -> Unit) {
                 Text("有 ${result.skipped} 条记录缺少有效的课程名、节次或周次，无法导入。请核对课表后重试。",
                     color = MaterialTheme.colorScheme.error)
             }
-            val empty = data.calendar.courses.isEmpty()
-            val monday = start?.pickerDate()
-            val canSave = !busy && result.canReplace && monday != null && monday in term
-            val sameTerm = data.calendar.term.start in term && (result.firstMonday == null || result.firstMonday in term)
-            val smart = !empty && result.canReplace && sameTerm && monday != null
+            val audit = checked
+            val empty = calendar.courses.isEmpty() && audit?.ignored.isNullOrEmpty()
+            val canSave = !busy && result.canReplace && monday != null && monday in term && audit != null
+            val smart = !empty && result.canReplace && sameTerm && monday != null && monday in term && audit != null
             var all by rememberSaveable(result) { mutableStateOf(false) }
+            if (audit == null && monday != null) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (smart) {
-                MergePreview(data.current, data.calendar, result, requireNotNull(monday), busy, review) { plan, accepted ->
-                    save(result, plan, accepted)
+                val skipped = result.courses.sumOf { it.weekNumbers().size } - audit.filtered.courses.sumOf { it.weekNumbers().size }
+                if (skipped > 0) Hint("按本学期的忽略设置跳过 $skipped 次课。可在课表设置中取消忽略。")
+                if (audit.uncertain > 0) Hint("有 ${audit.uncertain} 条同名记录无法确认是否已忽略，请核对后再更新。")
+                val local = source == "本地文件"
+                audit.loss?.let { loss ->
+                    LossWarning(loss, review, local, busy) {
+                        preview = null
+                        if (local) file.launch(arrayOf("text/html", "application/json", "text/plain", "application/xhtml+xml"))
+                        else retry++
+                    }
                 }
-                TextButton({ all = !all }, Modifier.align(Alignment.CenterHorizontally)) {
+                val protect = audit.loss != null && review.protect
+                if (audit.filtered.canReplace) {
+                    MergePreview(data.current, calendar, audit.filtered, monday, busy, review, moves, protect) { plan, accepted ->
+                        save(result, audit, plan, accepted, protect)
+                    }
+                } else Hint("过滤已忽略的记录后没有可导入的排课。原课表将保留。")
+                TextButton(onClick = { all = !all }) {
                     Text(if (all) "收起全部课程" else "查看全部课程")
                 }
             } else if (!empty && !sameTerm) {
                 Text("与当前课表的学期不一致，无法智能合并。建议新建课表后再导入。",
                     color = MaterialTheme.colorScheme.error)
             }
+            if (empty && audit != null) ConflictWarning(audit.overwriteConflicts)
             if (!smart || all) {
                 androidx.compose.foundation.lazy.LazyColumn(
                     Modifier.fillMaxWidth().heightIn(max = 290.dp)
@@ -245,7 +284,7 @@ fun LoginScreen(back: () -> Unit) {
                     }
                 }
             }
-            if (empty) ActionButton("确认导入", Icons.Rounded.Check, canSave) { save(result) }
+            if (empty) ActionButton("确认导入", Icons.Rounded.Check, canSave) { audit?.let { save(result, it) } }
             else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton({ preview = null }, enabled = !busy) { Text("取消导入") }
                 TextButton({ confirmOverwrite = true }, enabled = canSave) {
@@ -253,11 +292,20 @@ fun LoginScreen(back: () -> Unit) {
                 }
             }
         }
-        if (confirmOverwrite) AlertDialog(onDismissRequest = { confirmOverwrite = false },
+        val overwrite = checked
+        if (confirmOverwrite && overwrite != null) AlertDialog(onDismissRequest = { confirmOverwrite = false },
             title = { Text("覆盖当前课表？") },
-            text = { Text("「${data.current.name}」现有的 ${data.calendar.courses.size} 条课程记录将全部替换为本次导入的 ${result.courses.size} 条。手动添加或修改的课程也会被覆盖。其他课表不受影响。") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    overwrite.loss?.let { Text(it.summary, color = MaterialTheme.colorScheme.error) }
+                    Text("「${data.current.name}」现有的 ${calendar.courses.size} 条课程记录将全部替换为本次导入的 ${result.courses.size} 条。手动添加或修改的课程也会被覆盖。")
+                    if (overwrite.ignored.isNotEmpty()) Text("覆盖会清空本学期的忽略记录，并导入全部课程。")
+                    Hint("覆盖前将自动备份，可在课表设置中恢复。")
+                    ConflictWarning(overwrite.overwriteConflicts)
+                }
+            },
             confirmButton = {
-                TextButton(onClick = { confirmOverwrite = false; save(result) }, enabled = !busy) {
+                TextButton(onClick = { confirmOverwrite = false; save(result, overwrite) }, enabled = !busy) {
                     Text("确认覆盖", color = MaterialTheme.colorScheme.error)
                 }
             },
@@ -293,7 +341,7 @@ internal fun readLocalFile(context: Context, uri: Uri): String {
 
 @Composable
 internal fun PortalScreen(term: AcademicTerm, onClose: () -> Unit, onPayload: (String, Boolean) -> Unit,
-                         campus: CampusQuery? = null) {
+                         campus: CampusQuery? = null, querySignal: Int = 0) {
     val repo = LocalRepo.current
     val activity = requireNotNull(LocalActivity.current)
     var view by remember { mutableStateOf<WebView?>(null) }
@@ -315,6 +363,9 @@ internal fun PortalScreen(term: AcademicTerm, onClose: () -> Unit, onPayload: (S
     val latest by rememberUpdatedState(onPayload)
     val client = remember(attempt) {
         PortalClient(term, repo.vault, { status = it }, { payload, page -> latest(payload, page) }).forCampus(campus)
+    }
+    LaunchedEffect(querySignal) {
+        if (querySignal > 0) view?.let { client.query(it, false) }
     }
     val failed = status.stage == Stage.ERROR
     DisposableEffect(Unit) {

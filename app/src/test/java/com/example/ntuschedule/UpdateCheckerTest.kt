@@ -44,7 +44,7 @@ class UpdateCheckerTest {
             else "https://api.github.com/repos/UWPBOOM/NtuSchedule/releases/latest"
             assertEquals(prefix + metadata, source.metadataUrl)
             val version = if (source == UpdateSource.GH_PROXY_NET) ReleaseVersion(2, 0, 10)
-                else source.parseRelease(release)
+                else source.parseRelease(release).version
             assertEquals(prefix + "https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.0.10/NTU-Schedule-2.0.10.apk",
                 source.apkUrl(version))
         }
@@ -67,10 +67,10 @@ class UpdateCheckerTest {
     @Test fun assetOnlyMirrorAcceptsThePublishedChecksumFormat() {
         val source = UpdateSource.GH_PROXY_NET
         val sum = "de69827888a43eb07fe0741d35b440ff13a3f6ae15361bcf16a831769adfb704  NTU-Schedule-2.0.5.apk"
-        assertEquals(ReleaseVersion(2, 0, 5), source.parseRelease("$sum\r\n"))
+        assertEquals(ReleaseVersion(2, 0, 5), source.parseRelease("$sum\r\n").version)
         val multiple = listOf(sum.replace(".apk", "-unsigned.apk"), sum.replace(".apk", "-source.zip"),
             sum.replace(".apk", "-preview.apk"), sum)
-        assertEquals(ReleaseVersion(2, 0, 5), source.parseRelease(multiple.joinToString("\n")))
+        assertEquals(ReleaseVersion(2, 0, 5), source.parseRelease(multiple.joinToString("\n")).version)
         for (bad in listOf("<html>Blocked</html>", sum.drop(1), sum.replace(".apk", "-preview.apk"),
             sum.replace("NTU-Schedule", "another-app"), "$sum\n$sum", "$sum?download=1")) {
             assertThrows(IllegalArgumentException::class.java) { source.parseRelease(bad) }

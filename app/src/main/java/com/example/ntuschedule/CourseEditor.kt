@@ -1,6 +1,7 @@
 package com.example.ntuschedule
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -97,9 +98,34 @@ fun CourseEditor(original: Course?, date: LocalDate, close: () -> Unit) {
             close()
         }
     }
-    if (delete && original != null) ConfirmDelete("删除这门课程？", "将从所有上课周次移除「${original.title}」。", { delete = false }) {
-        repo.write { repo.dao.remove(original) }
-        close()
+    if (delete && original != null) {
+        val canIgnore = original.source != MANUAL
+        var ignore by rememberSaveable { mutableStateOf(canIgnore) }
+        AlertDialog(onDismissRequest = { delete = false }, title = { Text("删除这门课程？") },
+            text = {
+                Column {
+                    Text("将从所有上课周次移除「${original.title}」。")
+                    if (canIgnore) {
+                        Row(Modifier.fillMaxWidth().toggleable(ignore, role = Role.Checkbox, onValueChange = { ignore = it })
+                            .heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(ignore, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("本学期忽略这条记录")
+                        }
+                        Hint(if (ignore) "智能更新时跳过这条记录。可在课表设置中取消忽略。"
+                            else "仅从本地删除，下次导入时可能重新出现。")
+                    }
+                }
+            },
+            confirmButton = { TextButton({
+                val hide = canIgnore && ignore
+                repo.write {
+                    if (hide) repo.dao.ignore(original, calendar.term.start.pickerMillis())
+                    else repo.dao.remove(original)
+                }
+                close()
+            }) { Text("删除", color = colors.error) } },
+            dismissButton = { TextButton({ delete = false }) { Text("取消") } })
     }
 }
 

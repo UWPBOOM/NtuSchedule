@@ -49,7 +49,7 @@ private sealed interface UpdatePanel {
     data object Sources : UpdatePanel
     sealed interface Check : UpdatePanel
     data object Checking : Check
-    data class Release(val version: ReleaseVersion, val source: UpdateSource) : Check
+    data class Release(val version: ReleaseVersion, val source: UpdateSource, val notes: String) : Check
     data class Failed(val message: String) : Check
 }
 
@@ -69,7 +69,7 @@ internal fun UpdateRows(
     onSelect: (UpdateSource) -> Unit,
     openBrowser: (String) -> Unit,
     reduceMotion: Boolean = false,
-    check: suspend (UpdateSource) -> ReleaseVersion = UpdateChecker::latest
+    check: suspend (UpdateSource) -> ReleaseInfo = UpdateChecker::latest
 ) {
     var source by remember(savedSource) { mutableStateOf(savedSource) }
     var closing by remember { mutableStateOf(false) }
@@ -91,7 +91,8 @@ internal fun UpdateRows(
         panel = UpdatePanel.Checking
         request = scope.launch {
             val result = try {
-                UpdatePanel.Release(check(selected), selected)
+                val info = check(selected)
+                UpdatePanel.Release(info.version, selected, info.notes)
             } catch (_: SocketTimeoutException) {
                 UpdatePanel.Failed("连接超时，请重试或切换更新来源。")
             } catch (_: IOException) {
@@ -198,7 +199,8 @@ private fun ColumnScope.UpdateCheck(
         }
         is UpdatePanel.Release -> {
             if (newer) {
-                Text("将用默认浏览器打开正式版 APK 下载链接。")
+                ReleaseNotesCard(page.version, page.notes, openBrowser)
+                Hint("将用默认浏览器打开正式版 APK 下载链接。")
                 if (BuildConfig.VERSION_NAME.endsWith("-preview")) {
                     Hint("正式版和预览版可同时安装，课表数据相互独立。")
                 }

@@ -42,7 +42,7 @@ class SmartUpdateDeviceTest {
             val diff = ScheduleMerge.compare(profile, monday, dao.existing(profile.id), new)
             assertTrue(runCatching { dao.mergeSchedule(diff, emptySet(), LocalDate.of(2027, 2, 22).pickerMillis()) }.isFailure)
             val updatedMonday = monday.plusWeeks(1)
-            assertEquals(3, dao.mergeSchedule(diff, emptySet(), updatedMonday.pickerMillis()))
+            assertEquals(3, dao.mergeSchedule(diff, emptySet(), updatedMonday.pickerMillis()).count)
             val data = dao.schedules().first().first()
             assertEquals(updatedMonday.pickerMillis(), data.profile.startMillis)
             assertEquals(3, data.courses.size)

@@ -4,20 +4,26 @@
 
 为南通大学学生设计的非官方 Android 课程表。导入教务课表，离线查看日程和周表，在 **EasierNTU** 侧栏查考试、找空闲教室、看宿舍电量。
 
-**[下载 2.3.0 正式版 APK](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.3.0/NTU-Schedule-2.3.0.apk)**　·　[对应源码](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.3.0/NTU-Schedule-2.3.0-source.zip)　·　[最新发布](https://github.com/UWPBOOM/NtuSchedule/releases/latest)　·　[使用指南](docs/USAGE.md)　·　[更新日志](CHANGELOG.md)　·　[隐私说明](PRIVACY.md)
+**[下载 2.3.1 正式版 APK](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.3.1/NTU-Schedule-2.3.1.apk)**　·　[对应源码](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.3.1/NTU-Schedule-2.3.1-source.zip)　·　[最新发布](https://github.com/UWPBOOM/NtuSchedule/releases/latest)　·　[使用指南](docs/USAGE.md)　·　[更新日志](CHANGELOG.md)　·　[隐私说明](PRIVACY.md)
 
-## 2.3.0 正式版
+## [2.3.1 正式版](https://github.com/UWPBOOM/NtuSchedule/releases/tag/v2.3.1) · 2026-12-27
+
+- **[核对课表变化](docs/USAGE.md#核对调课与缺失课程)**　按周处理分段调课，同名课程无法确定对应关系时可手动选择。更新前提示新增的时间冲突，课表数据异常时默认保留缺失课程。
+- **[撤销与忽略](docs/USAGE.md#撤销更新与管理忽略记录)**　更新或覆盖后可在首页点 **撤销**。每份课表在本机保留最近 3 份快照，可从 **课表设置 → 更新记录** 恢复。删除教务课程时，可选择本学期不再导入这条记录。
+- **[应用更新日志](docs/USAGE.md#每天自动检查更新)**　安装 2.3.1 后，下次发现更高版本时，自动弹窗和手动检查结果都会显示更新内容。来源未提供日志时，可打开该版本的 GitHub 发布页。
+
+## 课表与应用更新
 
 - **[智能更新课表](docs/USAGE.md#智能更新课表)**　同一学期再次导入时，先看新增、调整和取消了哪些课。点 **查看详情** 对比时间、周次、教师和教室，点 **确认更新** 才会保存。手动添加的课、个人修改和配色都会保留。
 - **[每天自动检查更新](docs/USAGE.md#每天自动检查更新)**　发现新版应用时，首页会弹出提示。可以点 **取消**，也可以点 **浏览器下载**。默认开启，可在 **设置 → 关于 NTU 课程表** 关闭。应用不会自动安装，也不会自动登录教务系统或改动课表。
-- **[稳定性改进](CHANGELOG.md)**　切换学期时重新核对开学日期，课表和日期一起保存。考试缓存按登录会话和学期分开，拖动壁纸透明度时只在松手后保存。
 
 <p align="center">
   <img width="31%" src="docs/screenshots/merge.png" alt="课表变化预览，新增、调整、取消各一项，并保留手动课程">
-  <img width="31%" src="docs/screenshots/merge-details.png" alt="核对高等数学调课前后的节次和教室">
+  <img width="31%" src="docs/screenshots/import-protection.png" alt="示例课表仅返回 1 条记录，默认保留缺失的 16 条">
+  <img width="31%" src="docs/screenshots/update-history.png" alt="在课表设置中选择最近 3 次快照之一恢复">
 </p>
 
-**升级后第一次更新课表**，旧版中无法判断来源的记录默认保留。请在详情里逐条核对，勾选需要替换或移除的旧记录，避免调课后新旧安排同时出现。
+**从 2.2.0 或更早版本升级后第一次更新课表**，无法判断来源的记录默认保留。请在详情里逐条核对，勾选需要替换或移除的旧记录，避免调课后新旧安排同时出现。
 
 ## EasierNTU 校园服务
 
@@ -36,7 +42,7 @@
 ## 安装与升级
 
 > [!IMPORTANT]
-> **已安装 2.0.5 至 2.2.0 正式版的同学可直接覆盖安装**，无需卸载或重新导入课表。升级后会清理无法确认归属的旧考试缓存，请在 **☰ → 考试安排** 重新查询。
+> **已安装 2.0.5 至 2.3.0 正式版的同学可直接覆盖安装**，无需卸载或重新导入课表。从 2.2.0 或更早版本升级时，会清理无法确认归属的旧考试缓存，请在 **☰ → 考试安排** 重新查询。
 >
 > **从 1.x 升级前，请先保存手动课程、调休和个人设置。** 2.0.5 启用了新签名，无法覆盖安装旧正式版。卸载旧版会清除本机应用数据。请先截图或记录重要内容，再卸载、安装新版并重新导入课表。
 >
@@ -84,7 +90,7 @@
 
 ## 下载校验与开发
 
-- 安装包为 `NTU-Schedule-2.3.0.apk`，正式包名为 `com.example.ntuschedule`。可使用 [SHA256SUMS.txt](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.3.0/SHA256SUMS.txt) 核对下载文件。
+- 安装包为 `NTU-Schedule-2.3.1.apk`，正式包名为 `com.example.ntuschedule`。可使用 [SHA256SUMS.txt](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.3.1/SHA256SUMS.txt) 核对下载文件。
 - 从 2.0.5 起，正式签名证书的 SHA-256 指纹为 `6cc000cae6f1f49dc9673ae678c94a35a81d374454c821be7b74c72f808cb61a`。
 - [构建和测试](docs/BUILD.md) · [反馈问题](https://github.com/UWPBOOM/NtuSchedule/issues/new) · [原始示例课表](docs/test-timetable.json) · [调整后的示例课表](docs/test-timetable-updated.json)
 

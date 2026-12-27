@@ -28,6 +28,7 @@ object Prefs {
     internal val autoUpdate = booleanPreferencesKey("auto_update")
     internal val updateDay = longPreferencesKey("auto_update_day")
     internal val pendingVersion = stringPreferencesKey("available_release")
+    internal val pendingNotes = stringPreferencesKey("available_release_notes")
     internal val pendingHost = stringPreferencesKey("available_source")
     val updateSource = stringPreferencesKey("update_source")
     fun nicknamesFor(id: String) = stringPreferencesKey("${id}_short_names")

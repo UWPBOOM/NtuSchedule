@@ -40,7 +40,7 @@ class UpdateSettingsTest {
                     Page("关于", {}) {
                         UpdateRows(source.value, { source.value = it }, { browser.openInBrowser(it) }, reduceMotion) {
                             requests.add(it)
-                            check()
+                            ReleaseInfo(check(), "• 改进课表更新")
                         }
                     }
                 }
@@ -65,6 +65,8 @@ class UpdateSettingsTest {
         val newer = installed.copy(patch = installed.patch + 1)
         show { newer }
         compose.onNodeWithText("检查更新").performClick()
+        compose.onNodeWithText("更新日志").assertIsDisplayed()
+        compose.onNodeWithText("• 改进课表更新").assertIsDisplayed()
         compose.onNodeWithText("前往更新").performClick()
         compose.runOnIdle {
             val intent = opened.single()

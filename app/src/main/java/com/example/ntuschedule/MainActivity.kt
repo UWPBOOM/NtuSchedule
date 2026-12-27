@@ -24,6 +24,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ntuschedule.ui.theme.NtuScheduleTheme
 import com.ntu.electricity.EcoCheck
+import kotlinx.coroutines.launch
 
 val LocalRepo = staticCompositionLocalOf<CourseRepository> { error("Missing repository") }
 val LocalSchedule = compositionLocalOf<ScheduleData> { error("Missing schedule") }
@@ -59,6 +60,10 @@ private fun NavGraphBuilder.page(route: String, content: @Composable (NavBackSta
 
 @Composable
 internal fun ScheduleNavigation(nav: NavHostController) {
+    val repo = LocalRepo.current
+    val scope = rememberCoroutineScope()
+    val profileId = LocalSchedule.current.current.id
+    val undo = remember(profileId) { SnackbarHostState() }
     val reduced = LocalSchedule.current.options.reduceMotion
     val travel = with(LocalDensity.current) { 36.dp.roundToPx() }
     val motion = MaterialTheme.motionScheme
@@ -114,6 +119,23 @@ internal fun ScheduleNavigation(nav: NavHostController) {
             val id = entry.arguments?.getString("id").orEmpty()
             ProfileSettingsScreen(id, back, { go("layout/$id") }, { go("bells/$id") })
         }
-        page("import") { LoginScreen(back) }
+        page("import") {
+            LoginScreen(back) { id, snapshot, message ->
+                scope.launch {
+                    undo.currentSnackbarData?.dismiss()
+                    val action = undo.showSnackbar(message, "撤销", withDismissAction = true, duration = SnackbarDuration.Long)
+                    if (action == SnackbarResult.ActionPerformed) {
+                        repo.write {
+                            repo.dao.restoreSnapshot(id, snapshot)
+                            scope.launch { undo.showSnackbar("已撤销本次课表更新") }
+                        }
+                    }
+                }
+            }
+        }
     }
+    val current by nav.currentBackStackEntryAsState()
+    if (current?.destination?.route == "schedule") Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+        SnackbarHost(undo, Modifier.align(Alignment.BottomCenter))
+    } else LaunchedEffect(current) { undo.currentSnackbarData?.dismiss() }
 }

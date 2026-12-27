@@ -95,6 +95,7 @@ fun ProfileSettingsScreen(id: String, back: () -> Unit, layout: () -> Unit, bell
         SettingRow(Icons.Rounded.Event, "第一周的周一", "${term.start} · " + if (custom) "独立设置" else "跟随默认日期",
             onClick = { action = ProfileAction.DATE })
         if (custom) TextButton(onClick = { repo.write { repo.dao.setStart(id, null) } }) { Text("恢复默认开学日期") }
+        ScheduleHistoryRows(profile, term.start)
         SectionTitle("调休")
         Hint("将某天的全部课程移到另一天。目标日期已有的课程会保留。", Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
         moves.forEachIndexed { i, move ->
@@ -127,7 +128,7 @@ fun ProfileSettingsScreen(id: String, back: () -> Unit, layout: () -> Unit, bell
                 repo.write { repo.dao.rename(id, name) }
                 dismiss()
             }
-            ProfileAction.DELETE -> ConfirmDelete("删除课表？", "将删除「${profile.name}」内的全部课程和调休记录。", ::dismiss) {
+            ProfileAction.DELETE -> ConfirmDelete("删除课表？", "将删除「${profile.name}」内的课程、调休、忽略和更新记录。", ::dismiss) {
                 repo.deleteProfile(id)
                 back()
             }
