@@ -29,6 +29,7 @@ class PortalClient(
     private val status: (PortalStatus) -> Unit,
     private val onPayload: (String, Boolean) -> Unit
 ) : WebViewClient() {
+    private val onAuthentication = vault.onAuthentication
     private val fill = SchoolAutofill(vault)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var task: Job? = null
@@ -103,6 +104,7 @@ class PortalClient(
         }
         current = PortalStatus(host = page.host, canRead = page.academic)
         if (page.host != PortalPolicy.HOST || (page.academic && page.path.contains("login", true))) {
+            onAuthentication()
             update(Stage.VERIFY, "请在学校页面登录并完成验证，随后将自动查询$purpose。")
         } else update(Stage.OPENING, "正在打开教务系统")
     }
@@ -151,6 +153,7 @@ class PortalClient(
         if (closed) return
         if (renewed) return fail("教务登录已失效，请重新连接并完成登录。")
         renewed = true
+        onAuthentication()
         reset()
         update(Stage.OPENING, "教务登录已失效，正在打开学校认证页")
         view.loadUrl(PortalPolicy.ENTRY)

@@ -50,6 +50,7 @@ internal data class ScheduleBackup(
         moves.forEach { it.asMove() }
         require(shortNames.all { (key, value) -> key.isNotBlank() && value.isNotBlank() && value.length <= 24 })
         for (c in courses) {
+            require(c.hasValidSource())
             require(c.id == 0 && c.profileId.isEmpty() && c.name.isNotBlank())
             require(c.name.length <= 512 && c.teacher.length <= 1024 && c.room.length <= 1024)
             require(c.dayOfWeek in 0..7 && c.startPeriod in 0..PERIODS && c.endPeriod in c.startPeriod..PERIODS)
@@ -59,8 +60,10 @@ internal data class ScheduleBackup(
         return this
     }
 
+    fun newProfile(name: String) =
+        ScheduleProfile(name = name.trim(), startMillis = LocalDate.parse(start).pickerMillis())
+
     fun applyTo(prefs: MutablePreferences, id: String, includeAppearance: Boolean) {
-        prefs[Prefs.startFor(id)] = LocalDate.parse(start).pickerMillis()
         prefs[Prefs.movesFor(id)] = moves.map(BackupMove::asMove).toJson()
         prefs[Prefs.layoutFor(id)] = grid.encode()
         prefs[Prefs.bellsFor(id)] = bells.encode()

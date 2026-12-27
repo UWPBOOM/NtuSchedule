@@ -28,13 +28,15 @@ Windows 可使用 `gradlew.bat` 或双击 `Build-Schedule.cmd`。脚本优先使
 
 ## 发布更新
 
-手动更新检查使用 GitHub 最新正式版。发布时请使用 `v主版本.次版本.修订号` 标签（如 `v2.2.0`），与 `versionName` 一致，递增 `versionCode`。上传签名正式包 `NTU-Schedule-2.2.0.apk`、对应源码 `NTU-Schedule-2.2.0-source.zip` 和 `SHA256SUMS.txt`，文件名中的版本号随版本替换。
+应用在首页所在的活动启动时注册系统周期任务，要求联网并保留到设备重启后。前台和后台共用 DataStore 内按本地日期记录的自动检查次数。手动检查不受该次数限制。DailyUpdatesTest 模拟并发检查、跨日、取消后再次进入、断网、换源和异常响应。测试弹窗使用模拟版本号，不会导航到实际下载链接。
+
+自动和手动更新检查使用 GitHub 最新正式版。发布时请使用 `v主版本.次版本.修订号` 标签（如 `v2.3.0`），与 `versionName` 一致，递增 `versionCode`。上传签名正式包 `NTU-Schedule-2.3.0.apk`、对应源码 `NTU-Schedule-2.3.0-source.zip` 和 `SHA256SUMS.txt`，文件名中的版本号随版本替换。
 
 GitHub 官网及两个支持 API 的镜像使用 [Releases 最新正式版接口](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)。`ghproxy.net` 使用[最新发布附件](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)，从 `SHA256SUMS.txt` 读取正式版文件名。每行依次为 64 位十六进制 SHA-256、两个空格和文件名。请确保只有一条正式版 APK 记录，其他行可以列出源码包、预览版等文件。
 
 ## 验证
 
-连接独立的 Android 模拟器后执行设备测试。测试包含 UI 操作和本地模拟的教务页面，无需向测试程序提供学校账号。
+连接独立的 Android 模拟器后执行设备测试。首次运行需要联网获取 Android 测试平台依赖。StabilityDeviceTest 使用临时数据库验证 2.2.0 的 Room 版本 2 经版本 3 升级到版本 4、日期写入失败时整批回滚、跨学年导入、会话切换和滑块写入次数。SmartUpdateDeviceTest 验证合并、旧记录选择、事务回滚、每天检查的系统任务和下载弹窗。测试包含 UI 操作和本地模拟的教务页面，无需向测试程序提供学校账号。
 
 ```sh
 ./gradlew :app:connectedDebugAndroidTest
@@ -43,8 +45,8 @@ GitHub 官网及两个支持 API 的镜像使用 [Releases 最新正式版接口
 发布者使用 Android SDK 的 `apksigner` 对构建产物签名。可在 Build-Tools 目录执行以下命令，核对输出中的签名证书 SHA-256 与[首页](../README.md)公布的指纹。
 
 ```sh
-apksigner verify --verbose --print-certs NTU-Schedule-2.2.0.apk
-zipalign -c -P 16 4 NTU-Schedule-2.2.0.apk
+apksigner verify --verbose --print-certs NTU-Schedule-2.3.0.apk
+zipalign -c -P 16 4 NTU-Schedule-2.3.0.apk
 ```
 
-在 Windows PowerShell 中可用 `Get-FileHash .\NTU-Schedule-2.2.0.apk -Algorithm SHA256` 核对 Release 附件的 SHA-256。证书指纹用于识别签名，文件哈希值用于核对这一份安装包。
+在 Windows PowerShell 中可用 `Get-FileHash .\NTU-Schedule-2.3.0.apk -Algorithm SHA256` 核对 Release 附件的 SHA-256。证书指纹用于识别签名，文件哈希值用于核对这一份安装包。

@@ -153,9 +153,18 @@ class UpdateSettingsTest {
         }
         withPausedClock {
             compose.onNodeWithText("检查更新").performClick()
-            // Tap on the first visible frame, before the entrance has settled.
-            advanceTimeUntil(timeoutMillis = 1200) { compose.onNodeWithText("取消").isDisplayed() }
-            compose.onNodeWithText("取消").assertIsDisplayed().performClick()
+            // isDisplayed() also matches a sliver behind the system navigation bar.
+            // Tap on the first fully reachable frame, while the sheet is still entering.
+            val visibleBottom = compose.runOnUiThread {
+                val frame = android.graphics.Rect()
+                compose.activity.window.decorView.getWindowVisibleDisplayFrame(frame)
+                frame.bottom
+            }
+            val button = compose.onNodeWithText("取消")
+            advanceTimeUntil(timeoutMillis = 1200) {
+                button.isDisplayed() && button.fetchSemanticsNode().boundsInRoot.bottom <= visibleBottom
+            }
+            button.performClick()
             advanceTimeBy(48)
             assertTrue(stopped.isCompleted)
             val early = topOf("正在检查更新")

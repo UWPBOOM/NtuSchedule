@@ -39,6 +39,7 @@ class PortalClient(
     private val onStatus: (PortalStatus) -> Unit,
     private val onBalance: (String) -> Unit
 ) : WebViewClient() {
+    private val onAuthentication = loginVault.onAuthentication
     private val handler = Handler(Looper.getMainLooper())
     private val autofill = SchoolAutofill(loginVault, PortalPolicy::isPasswordLogin)
     private lateinit var query: QueryScript
@@ -144,6 +145,7 @@ class PortalClient(
         val dest = PortalPolicy.navigation(url) ?: return
         if (dest.upgrade) return
         if (dest.host != PortalPolicy.PAY_HOST) {
+            onAuthentication()
             invalidate()
             update(PortalMode.AUTHENTICATING, authHint, dest.host)
             fillLogin(view)

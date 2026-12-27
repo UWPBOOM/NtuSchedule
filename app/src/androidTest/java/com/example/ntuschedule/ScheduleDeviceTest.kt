@@ -337,7 +337,7 @@ class ScheduleDeviceTest {
 
     @Test fun importPreviewBlocksPartialDataAndLetsUsersCancelReplacement() {
         val app = compose.activity.application as ScheduleApp
-        val profile = ScheduleProfile(name = "导入测试")
+        val profile = ScheduleProfile(name = "导入测试", startMillis = AcademicTerm.at(LocalDate.now(campusZone)).pickerMonth.plusDays(6).monday().pickerMillis())
         val original = exampleCalendar(LocalDate.now()).courses.first().copy(profileId = profile.id)
         val data = ScheduleData(listOf(profile), listOf(original), emptyPreferences())
         val schedule = ParsedSchedule(listOf(original.copy(dayOfWeek = 3)))
@@ -354,7 +354,7 @@ class ScheduleDeviceTest {
         compose.runOnIdle { draft.preview.value = schedule }
         compose.onNodeWithText("覆盖当前课表").performScrollTo().performClick()
         compose.onNodeWithText("手动添加或修改的课程", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("取消").performClick()
+        compose.onNode(hasText("取消") and hasAnySibling(hasText("确认覆盖"))).performClick()
         compose.onNodeWithText("确认覆盖").assertDoesNotExist()
         compose.onNodeWithText("覆盖当前课表").assertIsEnabled()
     }
@@ -385,7 +385,7 @@ class ScheduleDeviceTest {
             val extra = math.copy(dayOfWeek = 5, weeks = "6")
             val revised = listOf(shortened, moved, extra)
             assertEquals(3, dao.replaceCourses(a.id, ParsedSchedule(revised + extra)))
-            assertEquals(revised.map { it.copy(id = 0, profileId = a.id, colorIndex = 6) },
+            assertEquals(revised.map { it.copy(id = 0, profileId = a.id, colorIndex = 6, source = IMPORTED) },
                 dao.existing(a.id).map { it.copy(id = 0) })
             assertEquals(0, dao.existing(b.id).first().colorIndex)
             assertEquals(1, dao.existing(b.id).size)

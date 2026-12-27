@@ -115,6 +115,20 @@ data class AcademicTerm(val year: Int, val semester: Int) {
         year == 2026 && semester == 3 -> LocalDate.of(2026, 8, 31)
         else -> null
     }
+    // Never treat an unrelated profile's first Monday as this term's start.
+    fun importStart(profileStart: LocalDate?, reported: LocalDate? = null): LocalDate? {
+        if (reported != null) return reported.takeIf { it == it.monday() && it in this }
+        return profileStart?.takeIf { it == it.monday() && it in this } ?: knownMonday
+    }
+
+    operator fun contains(day: LocalDate): Boolean {
+        val firstMonth = if (semester == 3) LocalDate.of(year, 8, 1) else LocalDate.of(year + 1, 2, 1)
+        return day >= firstMonth && day < firstMonth.plusMonths(6)
+    }
+
+    val pickerMonth: LocalDate get() =
+        if (semester == 3) LocalDate.of(year, 9, 1) else LocalDate.of(year + 1, 2, 1)
+
     val yearLabel get() = "$year–${year + 1}"
     val semesterLabel get() = if (semester == 3) "第一学期" else "第二学期"
     companion object {

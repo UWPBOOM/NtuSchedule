@@ -7,6 +7,7 @@ import android.util.Base64
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import com.example.ntuschedule.dataStore
+import com.example.ntuschedule.clearExamCache
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -21,8 +22,13 @@ import org.json.JSONArray
 enum class LoginStatus { LOADING, EMPTY, ENABLED, PAUSED, UNAVAILABLE }
 
 /** Adapted from EcoCheck. Only the university password form receives the decrypted message. */
-class LoginVault internal constructor(private val store: DataStore<Preferences>, private val alias: String) {
-    constructor(context: Context) : this(context.applicationContext.dataStore, "ntu_schedule_login_v1")
+class LoginVault internal constructor(
+    private val store: DataStore<Preferences>,
+    private val alias: String,
+    internal val onAuthentication: () -> Unit = {}
+) {
+    constructor(context: Context, onAuthentication: () -> Unit) :
+        this(context.applicationContext.dataStore, "ntu_schedule_login_v1", onAuthentication)
 
     private val data = stringPreferencesKey("school_login_encrypted_v1")
     private val enabled = booleanPreferencesKey("school_login_enabled")
@@ -72,12 +78,19 @@ class LoginVault internal constructor(private val store: DataStore<Preferences>,
     suspend fun save(user: String, password: String) = change {
         require(user.isNotBlank() && password.isNotEmpty())
         it[data] = seal(user.trim(), password)
+        it.clearExamCache()
         it[enabled] = true
     }
 
     suspend fun setEnabled(value: Boolean) = change { it[enabled] = value && it.contains(data) }
 
+    suspend fun clearSession() = change {
+        it.clearExamCache()
+        it[enabled] = false
+    }
+
     suspend fun forget() = change {
+        it.clearExamCache()
         it.remove(data)
         it.remove(enabled)
         it.remove(oldUser)

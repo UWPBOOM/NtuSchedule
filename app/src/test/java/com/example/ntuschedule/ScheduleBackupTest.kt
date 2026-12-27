@@ -36,7 +36,7 @@ class ScheduleBackupTest {
         assertEquals("", saved.courses.single().profileId)
         assertEquals(6, saved.courses.single().colorIndex)
         val prefs = mutablePreferencesOf(Prefs.layout to GridLayout.outline.encode())
-        val new = ScheduleProfile(name = "副本")
+        val new = saved.newProfile("副本")
         saved.applyTo(prefs, new.id, false)
         val data = ScheduleData(listOf(profile, new), saved.courses.map { it.copy(profileId = new.id) }, prefs)
         assertEquals(new, data.current)

@@ -57,12 +57,20 @@ fun LoginScreen(back: () -> Unit) {
     val repo = LocalRepo.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val inferred = remember { AcademicTerm.at(LocalDate.now()) }
+    val inferred = remember { AcademicTerm.at(LocalDate.now(campusZone)) }
     var year by rememberSaveable { mutableIntStateOf(inferred.year) }
     var semester by rememberSaveable { mutableIntStateOf(inferred.semester) }
-    var start by rememberSaveable { mutableLongStateOf(data.calendar.term.start.pickerMillis()) }
+    val profileStart = data.importStart(data.current.id)
+    var start by rememberSaveable { mutableStateOf(inferred.importStart(profileStart)?.pickerMillis()) }
     var dateChosen by rememberSaveable { mutableStateOf(false) }
     val term = AcademicTerm(year, semester)
+    fun selectTerm(next: AcademicTerm) {
+        if (term == next) return
+        year = next.year
+        semester = next.semester
+        start = next.importStart(profileStart)?.pickerMillis()
+        dateChosen = false
+    }
     var browsing by rememberSaveable { mutableStateOf(false) }
     var datePicker by remember { mutableStateOf(false) }
     var yearPicker by remember { mutableStateOf(false) }
@@ -73,7 +81,7 @@ fun LoginScreen(back: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var source by draft.source
 
-    fun parse(label: String, input: () -> String) {
+    fun parse(label: String, local: Boolean = false, input: () -> String) {
         if (busy || preview != null) return
         busy = true
         scope.launch {
@@ -82,9 +90,11 @@ fun LoginScreen(back: () -> Unit) {
                 if (result.courses.isEmpty()) error = "未识别出有效课程，请核对学期和课表内容。原课表已保留。"
                 else {
                     source = label
-                    if (!dateChosen && result.firstMonday != null && data.calendar.courses.isEmpty() &&
-                        data.customStart(data.current.id) == null) {
-                        start = result.firstMonday.pickerMillis()
+                    val reported = result.firstMonday
+                    if (!dateChosen && reported != null) {
+                        val requested = if (local) AcademicTerm.at(reported) else term
+                        selectTerm(requested)
+                        start = requested.importStart(profileStart, reported)?.pickerMillis()
                     }
                     preview = result
                 }
@@ -96,21 +106,23 @@ fun LoginScreen(back: () -> Unit) {
         }
     }
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) parse("本地文件") { readLocalFile(context, uri) }
+        if (uri != null) parse("本地文件", local = true) { readLocalFile(context, uri) }
     }
-    fun save(result: ParsedSchedule) {
-        if (busy || !result.canReplace) return
+    fun save(result: ParsedSchedule, merge: ScheduleMerge? = null, accepted: Set<Int> = emptySet()) {
+        val monday = start ?: return
+        if (busy || !result.canReplace || monday.pickerDate() !in term) return
         busy = true
         val id = data.current.id
         scope.launch {
             try {
-                val count = repo.dao.replaceCourses(id, result)
-                if (start != data.calendar.term.start.pickerMillis()) {
-                    repo.edit { it[Prefs.startFor(id)] = start }
-                }
-                Toast.makeText(context, "已导入 $count 条课程记录", Toast.LENGTH_SHORT).show()
+                val count = if (merge == null) repo.dao.importSchedule(id, result, monday)
+                    else repo.dao.mergeSchedule(merge, accepted, monday)
+                val message = if (merge == null) "已导入 $count 条课程记录" else "更新完成，共 $count 条课程记录"
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                 preview = null
                 back()
+            } catch (_: StaleSchedule) {
+                error = "课表已发生变化，请重新核对后再更新。"
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -139,10 +151,13 @@ fun LoginScreen(back: () -> Unit) {
                 SectionTitle("导入到「${data.current.name}」")
                 SettingRow(Icons.Rounded.School, "${term.yearLabel} 学年", index = 0, count = 2,
                     onClick = { yearPicker = true })
-                SettingRow(Icons.Rounded.DateRange, "第一周的周一", start.pickerDate().toString(), 1, 2,
+                SettingRow(Icons.Rounded.DateRange, "第一周的周一", start?.pickerDate()?.toString() ?: "请选择开学日期", 1, 2,
                     onClick = { datePicker = true })
                 Spacer(Modifier.height(4.dp))
-                Segment("第一学期", "第二学期", semester == 12, Modifier.fillMaxWidth()) { semester = if (it) 12 else 3 }
+                Segment("第一学期", "第二学期", semester == 12, Modifier.fillMaxWidth()) {
+                    selectTerm(AcademicTerm(year, if (it) 12 else 3))
+                }
+                if (start == null) Hint("尚未设置本学期的开学日期。可先查询，再在核对课程时选择第一周的周一。")
                 SectionTitle("登录选项")
                 AccountSettings()
                 Spacer(Modifier.height(18.dp))
@@ -162,20 +177,25 @@ fun LoginScreen(back: () -> Unit) {
         val years = (inferred.year + 3 downTo inferred.year - 5).toList()
         years.forEachIndexed { i, y ->
             SettingRow(Icons.Rounded.DateRange, "$y–${y + 1}", index = i, count = years.size, active = y == year,
-                onClick = { year = y; yearPicker = false }) {
+                onClick = { selectTerm(AcademicTerm(y, semester)); yearPicker = false }) {
                 if (y == year) Icon(Icons.Rounded.Check, null)
             }
         }
     }
     preview?.let { result ->
+        val review = rememberMergeReview(result, data.current, data.calendar.courses)
         Sheet({ if (!busy) preview = null }) {
             SheetTitle("核对课程")
             Text("${result.subjects} 门课程 · ${result.courses.size} 条记录", style = MaterialTheme.typography.titleLarge)
-            Hint("$source\n导入到「${data.current.name}」 · ${start.pickerDate()} 开学")
+            val dateLabel = start?.pickerDate()?.let { "$it 开学" } ?: "请先选择开学日期"
+            Hint("$source\n导入到「${data.current.name}」 · $dateLabel")
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val reported = result.firstMonday
                 val origin = if (source == "本地文件") "文件" else "教务系统"
-                if (reported != null && reported != start.pickerDate()) {
+                if (reported != null && reported !in term) {
+                    Text("${origin}日期 $reported 与所选学期不符，请核对。", Modifier.weight(1f),
+                        color = MaterialTheme.colorScheme.error)
+                } else if (reported != null && reported != start?.pickerDate()) {
                     TextButton(onClick = { start = reported.pickerMillis(); dateChosen = true }) { Text("使用${origin}日期 $reported") }
                 } else if (reported != null) {
                     Hint("开学日期与${origin}一致")
@@ -193,21 +213,44 @@ fun LoginScreen(back: () -> Unit) {
                 Text("有 ${result.skipped} 条记录缺少有效的课程名、节次或周次，无法导入。请核对课表后重试。",
                     color = MaterialTheme.colorScheme.error)
             }
-            Column(Modifier.fillMaxWidth().heightIn(max = 290.dp).verticalScroll(rememberScrollState())
-                .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(20.dp)).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                result.courses.forEach { c ->
-                    Column {
-                        Text(c.title, fontWeight = FontWeight.SemiBold)
-                        Hint((if (c.unscheduled) "实践课 · 时间待定" else "周${"一二三四五六日"[c.dayOfWeek - 1]}  ${c.periodLabel}") +
-                            " · ${c.weekNumbers().weekLabel()}\n${c.room} · ${c.teacher}")
+            val empty = data.calendar.courses.isEmpty()
+            val monday = start?.pickerDate()
+            val canSave = !busy && result.canReplace && monday != null && monday in term
+            val sameTerm = data.calendar.term.start in term && (result.firstMonday == null || result.firstMonday in term)
+            val smart = !empty && result.canReplace && sameTerm && monday != null
+            var all by rememberSaveable(result) { mutableStateOf(false) }
+            if (smart) {
+                MergePreview(data.current, data.calendar, result, requireNotNull(monday), busy, review) { plan, accepted ->
+                    save(result, plan, accepted)
+                }
+                TextButton({ all = !all }, Modifier.align(Alignment.CenterHorizontally)) {
+                    Text(if (all) "收起全部课程" else "查看全部课程")
+                }
+            } else if (!empty && !sameTerm) {
+                Text("与当前课表的学期不一致，无法智能合并。建议新建课表后再导入。",
+                    color = MaterialTheme.colorScheme.error)
+            }
+            if (!smart || all) {
+                androidx.compose.foundation.lazy.LazyColumn(
+                    Modifier.fillMaxWidth().heightIn(max = 290.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(20.dp)),
+                    contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(result.courses.size) { index ->
+                        val c = result.courses[index]
+                        Column {
+                            Text(c.title, fontWeight = FontWeight.SemiBold)
+                            Hint(c.summary())
+                        }
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            val empty = data.calendar.courses.isEmpty()
-            ActionButton(if (empty) "确认导入" else "覆盖当前课表", Icons.Rounded.Check, !busy && result.canReplace) {
-                if (empty) save(result) else confirmOverwrite = true
+            if (empty) ActionButton("确认导入", Icons.Rounded.Check, canSave) { save(result) }
+            else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton({ preview = null }, enabled = !busy) { Text("取消导入") }
+                TextButton({ confirmOverwrite = true }, enabled = canSave) {
+                    Text("覆盖当前课表", color = if (canSave) MaterialTheme.colorScheme.error else Color.Unspecified)
+                }
             }
         }
         if (confirmOverwrite) AlertDialog(onDismissRequest = { confirmOverwrite = false },
@@ -220,7 +263,9 @@ fun LoginScreen(back: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { confirmOverwrite = false }) { Text("取消") } })
     }
-    if (datePicker) CalendarDialog("第一周的周一", start.pickerDate(), mondayOnly = true, close = { datePicker = false }) {
+    if (datePicker) CalendarDialog("${term.yearLabel} ${term.semesterLabel}第一周的周一",
+        start?.pickerDate() ?: term.pickerMonth, mondayOnly = true, allowed = { it in term },
+        close = { datePicker = false }) {
         start = it.pickerMillis()
         dateChosen = true
         datePicker = false
@@ -371,12 +416,11 @@ fun AccountSettings(showSession: Boolean = false) {
             TextButton(onClick = {
                 resetSession = false
                 scope.launch {
-                    if (saved && !vault.setEnabled(false)) {
-                        Toast.makeText(context, "无法暂停自动填入，请稍后重试", Toast.LENGTH_LONG).show()
+                    if (!vault.clearSession()) {
+                        Toast.makeText(context, "无法清除考试缓存并暂停自动填入，请重试", Toast.LENGTH_LONG).show()
                         return@launch
                     }
                     WebStorage.getInstance().deleteAllData()
-                    repo.edit { it.clearExamCache() }
                     CookieManager.getInstance().removeAllCookies {
                         Toast.makeText(context, "网页登录状态已清除", Toast.LENGTH_SHORT).show()
                     }
@@ -393,13 +437,17 @@ fun AccountSettings(showSession: Boolean = false) {
             onDismissRequest = { show = false }, title = { Text("学校账号") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Hint("加密保存在这台设备。查询教务信息和宿舍电量时，仅在学校统一认证的密码表单中填入，登录和多因子验证仍需你操作。")
+                    Hint("加密保存在这台设备，仅在学校统一认证的密码表单中填入。登录和多因子验证仍需你操作。")
+                    Hint("保存或删除账号会清除考试缓存。切换账号前，请先在设置中清除网页登录状态。")
                     EditorField(user, "学号", Modifier.fillMaxWidth()) { user = it }
                     OutlinedSecureTextField(password, Modifier.fillMaxWidth(),
                         label = { Text("密码") }, textObfuscationMode = TextObfuscationMode.Hidden,
                         shape = RoundedCornerShape(18.dp))
                     if (saved || status == LoginStatus.UNAVAILABLE) TextButton(onClick = {
-                        scope.launch { vault.forget(); show = false }
+                        scope.launch {
+                            if (vault.forget()) show = false
+                            else Toast.makeText(context, "账号未能清除，请重试", Toast.LENGTH_LONG).show()
+                        }
                     }) { Text("清除已保存的账号", color = MaterialTheme.colorScheme.error) }
                 }
             },

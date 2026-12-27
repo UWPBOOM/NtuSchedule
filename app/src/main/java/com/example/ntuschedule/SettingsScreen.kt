@@ -67,7 +67,10 @@ fun SettingsScreen(back: () -> Unit, appearance: () -> Unit, profile: (String) -
         SettingRow(Icons.Rounded.Info, "关于 NTU 课程表", "版本 ${BuildConfig.VERSION_NAME}", onClick = about)
     }
     if (datePicker) CalendarDialog("第一周的周一", data.defaultStart, mondayOnly = true, close = { datePicker = false }) {
-        repo.edit { prefs -> prefs[Prefs.start] = it.pickerMillis() }
+        repo.edit { prefs ->
+            prefs[Prefs.start] = it.pickerMillis()
+            prefs[Prefs.explicitDefault] = true
+        }
         datePicker = false
     }
 }
@@ -81,7 +84,10 @@ fun AppearanceScreen(back: () -> Unit) {
     var options by remember { mutableStateOf(data.options) }
     fun setOptions(next: ViewOptions) {
         options = next
-        repo.edit { it[Prefs.options] = next.encode() }
+        repo.edit { prefs ->
+            val saved = ViewOptions.read(prefs[Prefs.options])
+            prefs[Prefs.options] = saved.copy(night = next.night, wallpaperOpacity = next.wallpaperOpacity).encode()
+        }
     }
     fun wallpaper(value: String) {
         repo.edit { it[Prefs.wallpaper] = value }
@@ -159,7 +165,8 @@ fun AppearanceScreen(back: () -> Unit) {
         SectionTitle("壁纸")
         SettingRow(Icons.Rounded.Image, "选择图片", onClick = { pick.launch(arrayOf("image/*")) })
         if (data.wallpaper.isNotEmpty()) {
-            NumberOption("壁纸不透明度", options.wallpaperOpacity, 0..75, "%") {
+            NumberOption("壁纸不透明度", options.wallpaperOpacity, 0..75, "%",
+                preview = { options = options.copy(wallpaperOpacity = it) }) {
                 setOptions(options.copy(wallpaperOpacity = it))
             }
             TextButton(onClick = { wallpaper("") }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("移除壁纸") }
@@ -188,10 +195,21 @@ fun AboutScreen(back: () -> Unit) {
             }
         }) {}
         UpdateRows(LocalSchedule.current.updateSource,
-            onSelect = { source -> repo.edit { it[Prefs.updateSource] = source.host } },
+            onSelect = { source -> repo.edit {
+                if (it[Prefs.updateSource] != source.host) it.clearUpdateNotice()
+                it[Prefs.updateSource] = source.host
+            } },
             openBrowser = { context.openInBrowser(it) },
             reduceMotion = LocalSchedule.current.options.reduceMotion)
         SettingRow(Icons.Rounded.Gavel, "开源许可证", "GPL-3.0-only", 3, 4, onClick = { showLicense = true })
+        Spacer(Modifier.height(12.dp))
+        ToggleOption("每天自动检查更新", LocalSchedule.current.autoUpdate,
+            "联网时通过所选来源检查正式版。发现新版后在首页提醒，下载前会征求确认。") { enabled ->
+            repo.edit { prefs ->
+                prefs[Prefs.autoUpdate] = enabled
+                if (!enabled) prefs.clearUpdateNotice()
+            }
+        }
         Hint("© 2026 UWPBOOM", Modifier.align(Alignment.CenterHorizontally).padding(top = 24.dp))
     }
     if (showLicense) Sheet({ showLicense = false }) {

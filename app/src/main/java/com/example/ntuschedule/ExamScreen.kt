@@ -1,5 +1,6 @@
 package com.example.ntuschedule
 
+import android.webkit.CookieManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -12,6 +13,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.example.ntuschedule.portal.PortalPolicy
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -38,8 +42,21 @@ internal fun TermControl(term: AcademicTerm, select: (AcademicTerm) -> Unit) {
     }
 }
 
+// A saved username is not proof of who signed into the WebView. Keep only
+// a local digest of one unambiguous teaching-system session, never the cookie.
+internal fun examSessionKey(cookies: String?): String? {
+    val id = cookies?.split(';')?.map { it.trim() }
+        ?.filter { it.startsWith("JSESSIONID=") }?.singleOrNull()
+        ?.substringAfter('=')?.takeIf { it.isNotBlank() } ?: return null
+    return MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).toHexString()
+}
+
+private fun currentExamSession() = runCatching {
+    examSessionKey(CookieManager.getInstance().getCookie(PortalPolicy.TIMETABLE))
+}.getOrNull()
+
 @Composable
-internal fun ExamScreen(back: () -> Unit) {
+internal fun ExamScreen(readSession: () -> String? = ::currentExamSession, back: () -> Unit) {
     val data = LocalSchedule.current
     val repo = LocalRepo.current
     val now = rememberScheduleClock().atCampus()
@@ -47,23 +64,49 @@ internal fun ExamScreen(back: () -> Unit) {
     var year by rememberSaveable { mutableIntStateOf(initial.year) }
     var semester by rememberSaveable { mutableIntStateOf(initial.semester) }
     val term = AcademicTerm(year, semester)
-    val cached = remember(data, term) { data.exams(term) }
+    var session by remember { mutableStateOf(readSession()) }
+    val cached = remember(data, term, session) { data.exams(term, session) }
     var browsing by remember { mutableStateOf(false) }
     var clear by remember { mutableStateOf(false) }
     var message by remember(term) { mutableStateOf<String?>(null) }
     var fresh by remember(term) { mutableStateOf<ExamList?>(null) }
+    LifecycleResumeEffect(Unit) {
+        val active = readSession()
+        if (active != session) {
+            fresh = null
+            clear = false
+            message = null
+            session = active
+        }
+        onPauseOrDispose { }
+    }
+    // Once durably stored, let a subsequent logout or cache clear take effect immediately.
+    LaunchedEffect(cached, fresh) {
+        if (fresh != null && cached == fresh) fresh = null
+    }
     val result = fresh ?: cached
     if (browsing) {
-        PortalScreen(term, { browsing = false }, { raw, _ ->
+        PortalScreen(term, {
+            session = readSession()
+            browsing = false
+        }, { raw, _ ->
+            val active = readSession()
+            val sameSession = active != null && active == session
+            session = active
             val received = ExamList.read(raw)
             message = when {
                 received == null || received.term != term -> "没有读到这个学期的有效记录，请重试。"
-                received.items.isEmpty() && result != null -> "教务系统本次返回空记录，下方保留上次结果。"
+                received.items.isEmpty() && sameSession && cached != null -> "教务系统本次返回空记录，下方保留上次结果。"
                 received.items.isEmpty() -> "这个学期暂时没有考试安排。"
                 else -> {
                     fresh = received
-                    repo.edit { it[Prefs.examTerm(term)] = raw }
-                    null
+                    if (active == null) {
+                        repo.edit { it.clearExamCache() }
+                        "无法确认教务会话，仅展示本次结果，不保存到本机。"
+                    } else {
+                        repo.edit { it.storeExams(active, term, raw) }
+                        null
+                    }
                 }
             }
             browsing = false
@@ -74,7 +117,8 @@ internal fun ExamScreen(back: () -> Unit) {
         text = { Text("仅移除本机的${term.label}考试记录，可重新向学校查询。") },
         confirmButton = {
             TextButton({
-                repo.edit { it.remove(Prefs.examTerm(term)) }
+                val owner = session
+                repo.edit { if (it[Prefs.examSession] == owner) it.remove(Prefs.examTerm(term)) }
                 fresh = null
                 clear = false
                 message = null
@@ -85,7 +129,11 @@ internal fun ExamScreen(back: () -> Unit) {
         Page("考试安排", back) {
             TermControl(term) { year = it.year; semester = it.semester }
             Spacer(Modifier.height(4.dp))
-            ActionButton(if (result == null) "查询考试安排" else "刷新考试安排", Icons.Rounded.Sync) { browsing = true }
+            ActionButton(if (result == null) "查询考试安排" else "刷新考试安排", Icons.Rounded.Sync) {
+                fresh = null
+                message = null
+                browsing = true
+            }
             message?.let { Hint(it, Modifier.padding(top = 12.dp, bottom = 4.dp)) }
             if (result == null && message == null) {
                 Spacer(Modifier.height(12.dp))
@@ -93,7 +141,7 @@ internal fun ExamScreen(back: () -> Unit) {
                     Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(Icons.AutoMirrored.Rounded.EventNote, null, Modifier.size(36.dp))
                         Text("考试倒计时", style = MaterialTheme.typography.titleLarge)
-                        Text("查询后可在这里查看本学期全部考试、考场和座号。各学期分别缓存，离线也能看。",
+                        Text("查询后可在这里查看本学期全部考试、考场和座号。同一教务会话下可离线查看各学期缓存，重新登录后请重新查询。",
                             style = MaterialTheme.typography.bodyMedium)
                     }
                 }
@@ -107,7 +155,9 @@ internal fun ExamScreen(back: () -> Unit) {
                         textAlign = androidx.compose.ui.text.style.TextAlign.End)
                 }
                 ExamCards(result, now)
-                TextButton({ clear = true }, Modifier.align(Alignment.CenterHorizontally)) { Text("清除本学期缓存") }
+                if (session != null) {
+                    TextButton({ clear = true }, Modifier.align(Alignment.CenterHorizontally)) { Text("清除本学期缓存") }
+                }
             }
         }
     }

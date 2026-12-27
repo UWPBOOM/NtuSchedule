@@ -12,7 +12,9 @@ import kotlinx.serialization.json.Json
 val Context.dataStore by preferencesDataStore(name = "settings")
 
 object Prefs {
+    internal val examSession = stringPreferencesKey("exam_session_v1")
     internal fun examTerm(term: AcademicTerm) = stringPreferencesKey("campus_exams_${term.year}_${term.semester}")
+    val explicitDefault = booleanPreferencesKey("start_date_selected")
     val start = longPreferencesKey("start_date_millis")
     val palette = intPreferencesKey("theme_index")
     val wallpaper = stringPreferencesKey("wallpaper_uri")
@@ -23,6 +25,10 @@ object Prefs {
     val favorite = stringPreferencesKey("favorite_layout")
     val presets = stringPreferencesKey("layout_presets")
     val options = stringPreferencesKey("view_options")
+    internal val autoUpdate = booleanPreferencesKey("auto_update")
+    internal val updateDay = longPreferencesKey("auto_update_day")
+    internal val pendingVersion = stringPreferencesKey("available_release")
+    internal val pendingHost = stringPreferencesKey("available_source")
     val updateSource = stringPreferencesKey("update_source")
     fun nicknamesFor(id: String) = stringPreferencesKey("${id}_short_names")
     fun bellsFor(id: String) = stringPreferencesKey("${id}_bells")
@@ -31,19 +37,20 @@ object Prefs {
     fun movesFor(id: String) = stringPreferencesKey("${id}_schedule_adjustments")
 }
 
-/** Import the last preview's local snapshot, without modifying courses or overwriting a newer term. */
+// Never assign an unscoped 2.2.0 or preview snapshot to the next person to sign in.
 internal fun MutablePreferences.migrateExamCache() {
-    for ((key, value) in asMap().toMap()) {
-        if (!key.name.endsWith("_exam_schedule") || value !is String) continue
-        val old = ExamList.read(value) ?: continue
-        val target = Prefs.examTerm(old.term)
-        val saved = ExamList.read(this[target])
-        if (saved == null || old.updated > saved.updated) this[target] = value
-        remove(stringPreferencesKey(key.name))
-    }
+    if (this[Prefs.examSession] == null) clearExamCache()
+}
+
+internal fun MutablePreferences.storeExams(session: String, term: AcademicTerm, raw: String) {
+    require(session.isNotBlank())
+    if (this[Prefs.examSession] != session) clearExamCache()
+    this[Prefs.examSession] = session
+    this[Prefs.examTerm(term)] = raw
 }
 
 internal fun MutablePreferences.clearExamCache() {
+    remove(Prefs.examSession)
     for (key in asMap().keys.toList()) {
         if (key.name.startsWith("campus_exams_") || key.name.endsWith("_exam_schedule"))
             remove(stringPreferencesKey(key.name))
@@ -85,11 +92,16 @@ class ScheduleData(
     private val prefs: Preferences
 ) {
     val current = profiles.find { it.id == prefs[Prefs.selected] } ?: profiles.first()
-    internal fun exams(term: AcademicTerm) = ExamList.read(prefs[Prefs.examTerm(term)])?.takeIf { it.term == term }
+    internal fun exams(term: AcademicTerm, session: String?): ExamList? {
+        if (session.isNullOrBlank() || session != prefs[Prefs.examSession]) return null
+        return ExamList.read(prefs[Prefs.examTerm(term)])?.takeIf { it.term == term }
+    }
     val accent = prefs[Prefs.accent] ?: 0
     val palette = prefs[Prefs.palette] ?: 2
     val wallpaper = prefs[Prefs.wallpaper].orEmpty()
     val options = ViewOptions.read(prefs[Prefs.options])
+    internal val autoUpdate = prefs[Prefs.autoUpdate] != false
+    internal val pendingUpdate = prefs.updateNotice()
     internal val updateSource = UpdateSource.fromHost(prefs[Prefs.updateSource])
     val weekly = when (options.startView) {
         1 -> false
@@ -116,8 +128,13 @@ class ScheduleData(
     fun layoutFor(id: String) = prefs[Prefs.layoutFor(id)]?.let { GridLayout.read(it) }
     val grid = layoutFor(current.id) ?: layout
     val defaultStart = prefs[Prefs.start]?.takeIf { it > 0 }?.pickerDate()?.monday()
-        ?: LocalDate.now().let { AcademicTerm.at(it).knownMonday ?: it.monday() }
-    fun customStart(id: String) = prefs[Prefs.startFor(id)]?.takeIf { it > 0 }?.pickerDate()?.monday()
+        ?: LocalDate.now(campusZone).let { AcademicTerm.at(it).knownMonday ?: it.monday() }
+    fun customStart(id: String) = (profiles.find { it.id == id }?.startMillis
+        ?: prefs[Prefs.startFor(id)]?.takeIf { it > 0 })?.pickerDate()?.monday()
+    // The fallback "this Monday" used by a new, empty schedule is not a published school date.
+    fun importStart(id: String) = customStart(id) ?: defaultStart.takeIf {
+        prefs[Prefs.explicitDefault] == true || all.any { course -> course.profileId == id }
+    }
     fun moves(id: String) = readMoves(prefs[Prefs.movesFor(id)])
     fun calendar(id: String) = ScheduleCalendar(customStart(id) ?: defaultStart, all.filter { it.profileId == id }, moves(id))
     val calendar by lazy { calendar(current.id) }

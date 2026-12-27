@@ -75,6 +75,37 @@ class CampusDataTest {
         assertNull(ExamList.read("x"))
     }
 
+    @Test fun sessionScopeIgnoresUnrelatedCookiesAndRejectsAmbiguousOwners() {
+        val first = requireNotNull(examSessionKey("route=one; JSESSIONID=private-session; theme=dark"))
+        assertEquals(first, examSessionKey("JSESSIONID=private-session; route=two"))
+        assertNotEquals(first, examSessionKey("JSESSIONID=another-session"))
+        assertFalse(first.contains("private-session"))
+        for (cookies in listOf(null, "", "other=1", "JSESSIONID=", "JSESSIONID=A; JSESSIONID=B"))
+            assertNull(examSessionKey(cookies))
+    }
+
+    @Test fun switchedSessionCannotSeeAnyOfThePreviousTerms() {
+        val profile = ScheduleProfile(name = "A")
+        val term = AcademicTerm(2026, 3)
+        val other = AcademicTerm(2026, 12)
+        val prefs = mutablePreferencesOf(Prefs.examTerm(term) to sample)
+        prefs.migrateExamCache()
+        assertNull(prefs[Prefs.examTerm(term)])
+        prefs.storeExams("A", term, sample)
+        prefs.migrateExamCache()
+        val data = ScheduleData(listOf(profile), emptyList(), prefs)
+        assertNotNull(data.exams(term, "A"))
+        assertNull(data.exams(term, null))
+        assertNull(data.exams(term, "B"))
+        prefs.storeExams("B", other, sample.replace("\"semester\":3", "\"semester\":12"))
+        assertNull(prefs[Prefs.examTerm(term)])
+        assertNull(data.exams(other, "A"))
+        assertNotNull(data.exams(other, "B"))
+        prefs.clearExamCache()
+        assertNull(prefs[Prefs.examSession])
+        assertNull(data.exams(other, "B"))
+    }
+
     @Test fun examsStayIndependentOfProfilesAndOfOtherTerms() {
         val a = ScheduleProfile(name = "A")
         val b = ScheduleProfile(name = "B")
@@ -84,17 +115,19 @@ class CampusDataTest {
         val prefs = mutablePreferencesOf(old to sample)
         prefs.migrateExamCache()
         assertNull(prefs[old])
-        assertEquals(3, ScheduleData(listOf(a,b), emptyList(), prefs).exams(term)?.items?.size)
+        assertNull(ScheduleData(listOf(a,b), emptyList(), prefs).exams(term, "user1"))
+        prefs.storeExams("user1", term, sample)
+        assertEquals(3, ScheduleData(listOf(a,b), emptyList(), prefs).exams(term, "user1")?.items?.size)
         prefs[Prefs.selected] = b.id
         val data = ScheduleData(listOf(a,b), emptyList(), prefs)
-        assertEquals(3, data.exams(term)?.items?.size)
-        assertNull(data.exams(other))
+        assertEquals(3, data.exams(term, "user1")?.items?.size)
+        assertNull(data.exams(other, "user1"))
         prefs[Prefs.examTerm(other)] = sample.replace("\"semester\":3", "\"semester\":12")
         prefs.remove(Prefs.examTerm(term))
-        assertEquals(3, data.exams(other)?.items?.size)
-        assertNull(data.exams(term))
+        assertEquals(3, data.exams(other, "user1")?.items?.size)
+        assertNull(data.exams(term, "user1"))
         prefs.clearExamCache()
-        assertNull(data.exams(other))
+        assertNull(data.exams(other, "user1"))
         assertEquals(b.id, prefs[Prefs.selected])
     }
 }

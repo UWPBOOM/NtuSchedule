@@ -108,7 +108,7 @@ internal fun UpdateRows(
         }
     }
 
-    SettingRow(Icons.Rounded.SystemUpdate, "检查更新", "仅在点击时检查正式版", 1, 4, onClick = ::checkNow)
+    SettingRow(Icons.Rounded.SystemUpdate, "检查更新", "立即检查最新正式版", 1, 4, onClick = ::checkNow)
     SettingRow(Icons.Rounded.Dns, "更新来源", source.label, 2, 4, onClick = {
         if (panel == null) panel = UpdatePanel.Sources
     })
@@ -151,7 +151,7 @@ internal fun UpdateRows(
 @Composable
 private fun UpdateSources(source: UpdateSource, select: (UpdateSource) -> Unit) {
     SheetTitle("更新来源")
-    Hint("检查和下载使用同一来源。选择后会记住，下次点击“检查更新”时生效。")
+    Hint("检查和下载使用同一来源。选择后会记住，下次自动或手动检查时生效。")
     Spacer(Modifier.height(4.dp))
     UpdateSource.entries.forEachIndexed { index, item ->
         val selected = item == source

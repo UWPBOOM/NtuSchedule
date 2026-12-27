@@ -48,7 +48,7 @@ fun ToggleOption(
 @Composable
 fun NumberOption(
     label: String, value: Int, range: IntRange, unit: String = "dp", index: Int = 0, count: Int = 1,
-    change: (Int) -> Unit
+    preview: ((Int) -> Unit)? = null, change: (Int) -> Unit
 ) {
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest, groupShape(index, count))
         .padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -65,8 +65,18 @@ fun NumberOption(
         }
         val slider = remember(range) { SliderState(value.toFloat(), trackRange = range.first.toFloat()..range.last.toFloat()) }
         slider.value = value.toFloat()
-        Slider(slider, { change(it.roundToInt().coerceIn(range)) },
-            Modifier.fillMaxWidth().semantics { contentDescription = label })
+        var pending by remember(label, range) { mutableStateOf<Int?>(null) }
+        Slider(slider, {
+            val next = it.roundToInt().coerceIn(range)
+            if (preview == null) change(next) else {
+                pending = next
+                preview(next)
+            }
+        }, Modifier.fillMaxWidth().semantics { contentDescription = label },
+            onValueChangeFinished = {
+                pending?.let(change)
+                pending = null
+            })
     }
 }
 

@@ -11,6 +11,15 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.channels.Channel
 
+internal suspend fun AppDao.migrateStarts(prefs: MutablePreferences) {
+    for (id in profileIds()) {
+        val key = Prefs.startFor(id)
+        val value = prefs[key] ?: continue
+        if (value > 0) migrateStart(id, value.pickerDate().monday().pickerMillis())
+        prefs.remove(key)
+    }
+}
+
 class ScheduleApp : Application() {
     val repo by lazy { CourseRepository(this) }
     override fun onCreate() {
@@ -22,19 +31,25 @@ class ScheduleApp : Application() {
 class CourseRepository(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val dao = AppDatabase.open(context).appDao()
-    val vault = LoginVault(context)
+    val vault = LoginVault(context) { edit { it.clearExamCache() } }
     private val store = context.dataStore
-    val data = combine(dao.profiles().filter { it.isNotEmpty() }, dao.courses(), store.data) { profiles, all, prefs ->
-        ScheduleData(profiles, all, prefs)
+    val data = combine(dao.schedules().filter { it.isNotEmpty() }, store.data) { rows, prefs ->
+        ScheduleData(rows.map { it.profile }, rows.flatMap { it.courses }.sortedBy { it.id }, prefs)
     }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    internal fun checkForDailyUpdate(day: Long) {
+        scope.launch { checkDaily(store, day, context.connected()) }
+    }
 
     fun start() {
         write {
             dao.initialize()
             store.edit { prefs ->
+                // Retrying after a process death must never overwrite a later Room import.
+                dao.migrateStarts(prefs)
                 prefs.migrateExamCache()
                 if (prefs[Prefs.start] == null) {
-                    val today = LocalDate.now()
+                    val today = LocalDate.now(campusZone)
                     prefs[Prefs.start] = (AcademicTerm.at(today).knownMonday ?: today.monday()).pickerMillis()
                 }
             }
@@ -42,7 +57,7 @@ class CourseRepository(private val context: Context) {
         }
     }
 
-    // Keep quick slider changes and subsequent saves in the order the user made them.
+    // Serialize independent edits without dropping a user action.
     private val writes = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     init {
         scope.launch {
@@ -70,7 +85,7 @@ class CourseRepository(private val context: Context) {
     fun edit(change: (MutablePreferences) -> Unit) = write { store.edit { change(it) } }
 
     internal suspend fun restore(archive: ScheduleBackup, name: String, appearance: Boolean) {
-        val profile = ScheduleProfile(name = name.trim())
+        val profile = archive.newProfile(name)
         require(profile.name.isNotBlank())
         withContext(Dispatchers.IO + NonCancellable) {
             dao.insertCopy(profile, archive.courses)

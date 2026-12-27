@@ -158,7 +158,7 @@ fun ScheduleScreen(onImport: () -> Unit, onSettings: () -> Unit, onProfile: (Str
         Panel.PROFILES -> ProfilesSheet({ panel = null }, { panel = null; onProfile(it) })
         Panel.ADD -> Sheet({ panel = null }) {
             SheetTitle("添加课程")
-            SettingRow(Icons.Rounded.CloudDownload, "从教务系统导入", "统一身份认证或本地文件", 0, 2,
+            SettingRow(Icons.Rounded.CloudDownload, "从教务系统导入", "智能更新课表或从本地文件导入", 0, 2,
                 onClick = { panel = null; onImport() })
             SettingRow(Icons.Rounded.EditCalendar, "手动添加", "填写上课时间、周次和地点", 1, 2,
                 onClick = { edit(null, if (empty) today else editDate) })

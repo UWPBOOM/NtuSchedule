@@ -90,7 +90,8 @@ fun CourseEditor(original: Course?, date: LocalDate, close: () -> Unit) {
                 id = original?.id ?: 0, profileId = data.current.id, name = title.trim(),
                 teacher = teacher.trim().ifEmpty { "未知教师" }, room = room.trim().ifEmpty { "未排地点" },
                 dayOfWeek = if (practice) 0 else day, startPeriod = if (practice) 0 else from,
-                endPeriod = if (practice) 0 else to, weeks = weeks.sorted().joinToString(","), colorIndex = color
+                endPeriod = if (practice) 0 else to, weeks = weeks.sorted().joinToString(","), colorIndex = color,
+                source = original?.sourceForEdit() ?: MANUAL
             )
             repo.write { if (original == null) repo.dao.insertCourses(listOf(course)) else repo.dao.update(course) }
             close()

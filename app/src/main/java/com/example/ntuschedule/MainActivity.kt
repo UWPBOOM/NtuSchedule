@@ -20,6 +20,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ntuschedule.ui.theme.NtuScheduleTheme
 import com.ntu.electricity.EcoCheck
@@ -39,7 +40,10 @@ class MainActivity : ComponentActivity() {
                     val model = data
                     if (model == null) Box(contentAlignment = Alignment.Center) { LoadingIndicator() }
                     else CompositionLocalProvider(LocalRepo provides repo, LocalSchedule provides model) {
-                        ScheduleNavigation(rememberNavController())
+                        val nav = rememberNavController()
+                        ScheduleNavigation(nav)
+                        val entry by nav.currentBackStackEntryAsState()
+                        DailyUpdateHost(onHome = entry?.destination?.route == "schedule")
                     }
                 }
             }
@@ -91,7 +95,7 @@ internal fun ScheduleNavigation(nav: NavHostController) {
                 onExams = { go("exams") }, onRooms = { go("rooms") })
         }
         page("electricity") { EcoCheck(onBack = back) }
-        page("exams") { ExamScreen(back) }
+        page("exams") { ExamScreen(back = back) }
         page("rooms") { RoomScreen(back) }
         page("settings") {
             SettingsScreen(back, { go("appearance") }, { go("profile/$it") }, { go("about") },

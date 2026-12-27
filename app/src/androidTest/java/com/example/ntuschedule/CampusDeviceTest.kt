@@ -160,11 +160,11 @@ class CampusDeviceTest {
             {"kcmc":"英语听力","kssj":"${tomorrow.plusDays(5)}(10:30-12:30)"},
             {"kcmc":"工程制图","kssj":"另行通知"},
             {"kcmc":"工程力学","kssj":"$tomorrow(10:30-12:30)","cdmc":"JX03-109","zwh":"11","cdxqmc":"啬园校区"}]}"""
-        val data = ScheduleData(listOf(profile), emptyList(), mutablePreferencesOf(Prefs.examTerm(term) to examData))
+        val data = ScheduleData(listOf(profile), emptyList(), mutablePreferencesOf(Prefs.examSession to "test", Prefs.examTerm(term) to examData))
         compose.setContent {
             NtuScheduleTheme(0) {
                 CompositionLocalProvider(LocalRepo provides app.repo, LocalSchedule provides data) {
-                    Surface { ExamScreen {} }
+                    Surface { ExamScreen(readSession = { "test" }) {} }
                 }
             }
         }
