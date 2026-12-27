@@ -115,7 +115,7 @@ internal fun UpdateRows(
     })
 
     val current = panel ?: return
-    Sheet(onDismiss = {
+    SheetFrame(onDismiss = {
         request?.cancel()
         panel = null
         closing = false
@@ -124,7 +124,13 @@ internal fun UpdateRows(
             transitionSpec = { panelTransition(reduceMotion) }, label = "UpdatePanel") { page ->
             // Outgoing content is still composed during the transition.
             fun active() = !closing && panel == page
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (page is UpdatePanel.Release && page.version > installedVersion) {
+                UpdateAvailable(page.version, page.source, page.notes,
+                    cancel = { if (active()) closing = true },
+                    download = { if (active()) openBrowser(page.source.apkUrl(page.version)) },
+                    open = { if (active()) openBrowser(it) },
+                    switchSource = { if (active()) panel = UpdatePanel.Sources })
+            } else SheetBody {
                 when (page) {
                     UpdatePanel.Sources -> UpdateSources(source) { item ->
                         if (active()) {
@@ -177,13 +183,10 @@ private fun ColumnScope.UpdateCheck(
 ) {
     val release = page as? UpdatePanel.Release
     val latest = release?.version
-    val installed = remember { ReleaseVersion.parse(BuildConfig.VERSION_NAME.removeSuffix("-preview")) }
-    val newer = latest != null && latest > installed
     SheetTitle(when {
         page == UpdatePanel.Checking -> "正在检查更新"
         page is UpdatePanel.Failed -> "检查更新失败"
-        newer -> "发现新版本 $latest"
-        latest == installed -> "未发现新版本"
+        latest == installedVersion -> "未发现新版本"
         else -> "当前版本较新"
     })
     Hint("当前版本 ${BuildConfig.VERSION_NAME} · ${(release?.source ?: source).label}")
@@ -197,21 +200,13 @@ private fun ColumnScope.UpdateCheck(
             Text(page.message, color = MaterialTheme.colorScheme.error)
             ActionButton("重新检查", Icons.Rounded.Refresh, action = retry)
         }
-        is UpdatePanel.Release -> {
-            if (newer) {
-                ReleaseNotesCard(page.version, page.notes, openBrowser)
-                Hint("将用默认浏览器打开正式版 APK 下载链接。")
-                if (BuildConfig.VERSION_NAME.endsWith("-preview")) {
-                    Hint("正式版和预览版可同时安装，课表数据相互独立。")
-                }
-                ActionButton("前往更新", Icons.AutoMirrored.Rounded.OpenInNew) {
-                    openBrowser(page.source.apkUrl(page.version))
-                }
-            } else {
-                Text("此来源的最新正式版为 ${page.version}。")
-            }
-        }
+        is UpdatePanel.Release -> Text("此来源的最新正式版为 ${page.version}。")
     }
+    UpdateLinks(switchSource, openBrowser)
+}
+
+@Composable
+internal fun UpdateLinks(switchSource: () -> Unit, openBrowser: (String) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         TextButton(onClick = switchSource) { Text("切换来源") }
         TextButton(onClick = { openBrowser(LATEST_RELEASE_URL) }) {

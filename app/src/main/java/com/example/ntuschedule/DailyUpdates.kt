@@ -8,16 +8,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material3.*
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
@@ -152,25 +146,20 @@ internal fun DailyUpdateHost(onHome: Boolean) {
 @Composable
 internal fun UpdatePrompt(notice: UpdateNotice, dismiss: () -> Unit, open: (String) -> Unit) {
     var handled by remember(notice) { mutableStateOf(false) }
+    var download by remember(notice) { mutableStateOf<Boolean?>(null) }
     if (handled) return
-    fun finish(download: Boolean) {
+    // Drag, back and scrim dismissal already finish the sheet animation. Button taps
+    // request the same exit first and launch a browser only after the sheet is gone.
+    fun finish() {
         if (handled) return
         handled = true
         dismiss()
-        if (download) open(notice.source.apkUrl(notice.version))
+        if (download == true) open(notice.source.apkUrl(notice.version))
     }
-    AlertDialog(
-        onDismissRequest = { finish(false) },
-        icon = { Icon(Icons.Rounded.SystemUpdate, null) },
-        title = { Text("发现新版本 ${notice.version}") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Hint("当前版本 ${BuildConfig.VERSION_NAME} · ${notice.source.label}")
-                ReleaseNotesCard(notice.version, notice.notes, open)
-                if (BuildConfig.VERSION_NAME.endsWith("-preview")) Hint("正式版与预览版可同时安装，数据相互独立。")
-            }
-        },
-        confirmButton = { Button({ finish(true) }) { Text("浏览器下载") } },
-        dismissButton = { TextButton({ finish(false) }) { Text("取消") } }
-    )
+    SheetFrame(::finish, closing = download != null, modifier = Modifier.testTag("update-sheet")) {
+        UpdateAvailable(notice.version, notice.source, notice.notes,
+            cancel = { if (download == null) download = false },
+            download = { if (download == null) download = true },
+            open = { if (download == null) open(it) })
+    }
 }
