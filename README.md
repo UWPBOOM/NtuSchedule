@@ -6,6 +6,8 @@
 
 **[下载 2.3.3 正式版 APK](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.3.3/NTU-Schedule-2.3.3.apk)**　·　[对应源码](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.3.3/NTU-Schedule-2.3.3-source.zip)　·　[最新发布](https://github.com/UWPBOOM/NtuSchedule/releases/latest)　·　[使用指南](docs/USAGE.md)　·　[更新日志](CHANGELOG.md)　·　[隐私说明](PRIVACY.md)
 
+如果遇到 Bug 或有改进建议，欢迎通过 **QQ 2451177632** 向我反馈。
+
 ## [2.3.3 正式版](https://github.com/UWPBOOM/NtuSchedule/releases/tag/v2.3.3) · 2026-12-29
 
 **重新导入课表，自己加的课也能留下。** 同一学期再次导入时，如果课程安排和开学日期都没变，点 **保留当前课表** 就能回到首页。想用教务课表重置个人修改，也可以点 **覆盖当前课表**，在确认框里打开 **保留手动课程**，再核对总数和新增的时间冲突。
