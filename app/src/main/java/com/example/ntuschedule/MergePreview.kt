@@ -1,8 +1,13 @@
 package com.example.ntuschedule
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -13,6 +18,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -24,6 +30,55 @@ import kotlinx.coroutines.withContext
 internal fun Course.summary(): String {
     val time = if (unscheduled) "实践课 · 时间待定" else "周${"一二三四五六日"[dayOfWeek - 1]}  $periodLabel"
     return "$time · ${weekNumbers().weekLabel()}\n$room · $teacher"
+}
+
+@Composable
+internal fun ImportCourseList(result: ParsedSchedule, collapsible: Boolean, reduceMotion: Boolean) {
+    if (!collapsible) {
+        CourseList(result.courses)
+        return
+    }
+    var expanded by rememberSaveable(result) { mutableStateOf(false) }
+    val motion = MaterialTheme.motionScheme
+    val angle = animateFloatAsState(if (expanded) 180f else 0f,
+        if (reduceMotion) tween(120) else motion.fastSpatialSpec(), label = "CourseListArrow")
+    val requester = remember { BringIntoViewRequester() }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(requester), horizontalAlignment = Alignment.CenterHorizontally) {
+        TextButton(onClick = { expanded = !expanded }) {
+            Text(if (expanded) "收起全部课程" else "查看全部课程")
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Rounded.ExpandMore, null, Modifier.graphicsLayer { rotationZ = angle.value })
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(if (reduceMotion) tween(140) else motion.defaultSpatialSpec(),
+                expandFrom = Alignment.Top) + fadeIn(motion.fastEffectsSpec()),
+            exit = shrinkVertically(if (reduceMotion) tween(120) else motion.fastSpatialSpec(),
+                shrinkTowards = Alignment.Top) + fadeOut(motion.fastEffectsSpec())
+        ) {
+            // On a tall review sheet the list can otherwise open below the viewport.
+            LaunchedEffect(transition.currentState) {
+                if (transition.currentState == EnterExitState.Visible) requester.bringIntoView()
+            }
+            CourseList(result.courses)
+        }
+    }
+}
+
+@Composable
+private fun CourseList(courses: List<Course>) {
+    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 290.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(courses) { course ->
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(course.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Hint(course.summary())
+                }
+            }
+        }
+    }
 }
 
 private fun Course.changeLabel(next: Course): String {
@@ -104,7 +159,6 @@ internal fun MergeSummary(
     val count = plan.changes.size
     val unresolved = plan.changes.filter { it.legacy && it.previous?.id !in accepted }
     val dateChanged = monday != plan.previousMonday
-    val hasLegacy = plan.before.any { it.source == null }
     Surface(shape = RoundedCornerShape(24.dp), color = colors.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val headline = when {
@@ -162,7 +216,7 @@ internal fun MergeSummary(
             if (plan.manualCount > 0) Hint("保留手动添加的 ${plan.manualCount} 条课程。")
             if (plan.editedCount > 0) Hint("保留 ${plan.editedCount} 条课程的个人修改。")
             if (keepMissing && plan.legacyCount > 0) Hint("手动勾选移除的旧记录不受缺失保护。")
-            if (hasLegacy) Hint("旧版未记录课程来源。完全一致的课程会标记为已导入。")
+            if (plan.hasLegacy) Hint("旧版未记录课程来源。完全一致的课程会标记为已导入。")
             if (plan.legacyCount > 0) {
                 Hint("旧记录已勾选 ${accepted.size} / ${plan.legacyCount} 条。未勾选的旧课会保留，可能与新课重复。")
             }
@@ -172,10 +226,9 @@ internal fun MergeSummary(
             }
         }
     }
-    if (count > 0 || dateChanged || hasLegacy) {
-        Hint("更新前会自动保存一份课表，可在课表设置中恢复。")
-        ActionButton("确认更新", Icons.Rounded.Check, !busy && !plan.needsChoice) { save(accepted) }
-    }
+    val update = plan.needsUpdate(monday)
+    if (update) Hint("更新前会自动保存一份课表，可在课表设置中恢复。")
+    ActionButton(if (update) "确认更新" else "保留当前课表", Icons.Rounded.Check, !busy && !plan.needsChoice) { save(accepted) }
     if (review.details) AlertDialog(
         onDismissRequest = { review.details = false },
         title = { Text("课表变化 · $count 项") },

@@ -2,12 +2,15 @@ package com.example.ntuschedule
 
 import java.time.LocalDate
 
+internal data class OverwriteReview(val count: Int, val manualCount: Int, val conflicts: List<ScheduleConflict>)
+
 internal data class ImportReview(
     val ignored: List<IgnoredCourse>,
     val filtered: ParsedSchedule,
     val uncertain: Int,
     val loss: ScheduleLoss?,
-    val overwriteConflicts: List<ScheduleConflict>
+    val overwrite: OverwriteReview,
+    val keepingManual: OverwriteReview?
 )
 
 // Use the old school fields even for rows whose local teacher, day or name was edited.
@@ -51,7 +54,12 @@ internal fun reviewImport(
         result.copy(courses = kept)
     }
     val loss = if (sameTerm && filtered.canReplace) detectScheduleLoss(before, filtered.courses) else null
-    val conflicts = if (result.canReplace)
-        newScheduleConflicts(before, result.courses, previousMonday, monday, moves) else emptyList()
-    return ImportReview(ignored, filtered, uncertain, loss, conflicts)
+    fun overwrite(keepManual: Boolean): OverwriteReview {
+        val rows = result.replacementRows(before, keepManual)
+        val conflicts = if (result.canReplace)
+            newScheduleConflicts(before, rows, previousMonday, monday, moves) else emptyList()
+        return OverwriteReview(rows.size, rows.count { it.source == MANUAL }, conflicts)
+    }
+    val keepingManual = if (sameTerm && result.canReplace && before.any { it.source == MANUAL }) overwrite(true) else null
+    return ImportReview(ignored, filtered, uncertain, loss, overwrite(false), keepingManual)
 }

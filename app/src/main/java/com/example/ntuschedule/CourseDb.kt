@@ -186,7 +186,7 @@ interface AppDao {
     suspend fun importSchedule(
         id: String, schedule: ParsedSchedule, monday: Long,
         expectedProfile: ScheduleProfile? = null, expectedCourses: List<Course>? = null,
-        expectedIgnored: List<IgnoredCourse>? = null, previousMonday: Long? = null
+        expectedIgnored: List<IgnoredCourse>? = null, previousMonday: Long? = null, keepManual: Boolean = false
     ): ScheduleWrite {
         val term = checkedTerm(monday)
         require(schedule.canReplace)
@@ -194,9 +194,13 @@ interface AppDao {
         val before = existing(id)
         if (expectedProfile != null && current != expectedProfile ||
             expectedCourses != null && before != expectedCourses.sortedBy { it.id }) throw StaleSchedule()
+        if (keepManual) {
+            val previous = requireNotNull(current.startMillis ?: previousMonday).pickerDate()
+            require(previous in term && (schedule.firstMonday == null || schedule.firstMonday in term))
+        }
         val snapshot = saveSnapshot(current, before, previousMonday, overwrite = true, term = term, expectedIgnored = expectedIgnored)
         clearIgnoredTerm(id, term.year, term.semester)
-        val count = replaceRows(id, before, schedule)
+        val count = replaceRows(id, before, schedule, keepManual)
         check(setStart(id, monday) == 1)
         return ScheduleWrite(count, snapshot)
     }
@@ -233,12 +237,14 @@ interface AppDao {
     }
 }
 
-private suspend fun AppDao.replaceRows(profileId: String, before: List<Course>, schedule: ParsedSchedule): Int {
+private suspend fun AppDao.replaceRows(
+    profileId: String, before: List<Course>, schedule: ParsedSchedule, keepManual: Boolean = false
+): Int {
     val colors = before.associateTo(mutableMapOf()) { it.name to it.colorIndex }
-    val fresh = schedule.courses.map {
-        val index = colors.getOrPut(it.name) { colors.size }
-        it.copy(profileId = profileId, id = 0, colorIndex = index, source = IMPORTED)
-    }.distinct()
+    val fresh = schedule.replacementRows(before, keepManual).map {
+        if (it.source == MANUAL) it
+        else it.copy(profileId = profileId, colorIndex = colors.getOrPut(it.name) { colors.size })
+    }
     deleteCourses(profileId)
     insertCourses(fresh)
     return fresh.size

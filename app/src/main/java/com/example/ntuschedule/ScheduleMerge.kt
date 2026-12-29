@@ -26,6 +26,15 @@ private fun Iterable<Int>.weekText() = distinct().sorted().joinToString(",")
 private fun Course.key() = Baseline(name, teacher, room, dayOfWeek, startPeriod, endPeriod, weekNumbers().weekText())
 private fun Course.fields() = key().copy(weeks = "")
 
+// Preview and replacement must agree on duplicates. Only existing local rows may retain IDs or manual provenance.
+internal fun ParsedSchedule.replacementRows(before: List<Course>, keepManual: Boolean): List<Course> {
+    val kept = if (keepManual) before.filter { it.source == MANUAL } else emptyList()
+    val seen = kept.mapTo(hashSetOf()) { it.key() }
+    return kept + courses.mapNotNull { row ->
+        if (seen.add(row.key())) row.copy(id = 0, source = IMPORTED) else null
+    }
+}
+
 // A split may move *only* locally suppressed weeks to a new slot. Keep its baseline on a
 // visible sibling, never a fake empty course. Single-object 2.3.0 baselines remain readable.
 private fun String.baselines(): List<Baseline> =
@@ -123,8 +132,12 @@ class ScheduleMerge internal constructor(
     internal val adjustments = changes.count { it.adjusted }
     internal val removals = changes.count { it.incoming == null }
     internal val manualCount = before.count { it.source == MANUAL }
+    internal val hasLegacy = before.any { it.source == null }
     internal val legacyCount = changes.count { it.legacy }
     internal val editedCount = before.count { it.source != MANUAL && Prior(it).edited }
+
+    // Even exact legacy matches need their import source recorded for future updates.
+    internal fun needsUpdate(monday: LocalDate) = changes.isNotEmpty() || hasLegacy || previousMonday != monday
 
     internal fun merged(acceptedLegacy: Set<Int>, keepMissing: Boolean = false): List<Course> = buildList {
         addAll(unchanged)

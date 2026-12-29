@@ -99,8 +99,22 @@ class ScheduleMergeTest {
     @Test fun duplicatesReorderedWeeksAndMatchingManualRowsAreIdempotent() {
         val diff = plan(listOf(math,manual), math.copy(weeks = "3,1,2"), math, manual, manual)
         assertTrue(diff.changes.isEmpty())
+        assertFalse(diff.needsUpdate(monday))
         assertEquals(2, diff.merged(emptySet()).size)
         assertTrue(diff.merged(emptySet()).contains(manual))
+    }
+
+    @Test fun duplicateImportKeepsPersonalFieldsButDateAndLegacyChangesStillNeedSaving() {
+        val edited = math.copy(room = "自选教室", source = math.sourceForEdit())
+        val same = plan(listOf(edited, manual), math)
+        assertFalse(same.needsUpdate(monday))
+        assertEquals(listOf(edited, manual), same.merged(emptySet()))
+        assertTrue(same.needsUpdate(monday.plusWeeks(1)))
+        assertTrue(plan(listOf(edited, manual), math.copy(dayOfWeek = 4)).needsUpdate(monday))
+        val legacy = plan(listOf(math.copy(source = null), manual), math)
+        assertTrue(legacy.changes.isEmpty())
+        assertTrue(legacy.needsUpdate(monday))
+        assertEquals(listOf(math, manual), legacy.merged(emptySet()))
     }
 
     @Test fun rejectsIncompleteAndCrossProfileInputs() {

@@ -82,6 +82,22 @@ class ScheduleHistoryDeviceTest {
         assertEquals(start, dao.profile(a.id)?.startMillis)
     }
 
+    @Test fun overwriteKeepingManualIsTermBoundAndPreservesIdsAndColors() = inMemory { _, dao ->
+        dao.insertCopy(a, listOf(math, manual))
+        val before = dao.existing(a.id)
+        val kept = before.single { it.source == MANUAL }
+        assertTrue(runCatching { dao.importSchedule(a.id, changed, spring, keepManual = true) }.isFailure)
+        assertTrue(dao.history(a.id).first().isEmpty())
+        val write = dao.importSchedule(a.id, changed, later, a, before, keepManual = true)
+        val rows = dao.existing(a.id)
+        assertEquals(3, write.count)
+        assertEquals(kept, rows.single { it.source == MANUAL })
+        assertEquals(2, rows.single { it.name == math.name }.dayOfWeek)
+        dao.restoreSnapshot(a.id, requireNotNull(write.snapshotId))
+        assertEquals(before, dao.existing(a.id))
+        assertEquals(a, dao.profile(a.id))
+    }
+
     @Test fun historyRetentionRestoresOldestAndIsolatesProfilesAndClearing() = inMemory { _, dao ->
         dao.insert(a)
         dao.insertCopy(b, listOf(manual, lab))

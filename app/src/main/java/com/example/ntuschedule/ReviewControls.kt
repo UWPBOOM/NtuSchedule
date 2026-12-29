@@ -1,11 +1,14 @@
 package com.example.ntuschedule
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -13,6 +16,36 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+
+@Composable
+internal fun OverwriteDialog(
+    name: String, currentCount: Int, review: ImportReview, busy: Boolean, dismiss: () -> Unit, confirm: (OverwriteReview) -> Unit
+) {
+    var keepManual by remember(review) { mutableStateOf(false) }
+    val selected = if (keepManual) requireNotNull(review.keepingManual) else review.overwrite
+    AlertDialog(onDismissRequest = dismiss, title = { Text("覆盖当前课表？") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()).animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                review.loss?.let { Text(it.summary, color = MaterialTheme.colorScheme.error) }
+                Text("「$name」现有 $currentCount 条，覆盖后共 ${selected.count} 条。")
+                review.keepingManual?.let { option ->
+                    ToggleOption("保留手动课程", keepManual, "共 ${option.manualCount} 条，沿用原配色") { keepManual = it }
+                }
+                Text(if (keepManual) "已导入课程的个人修改会被覆盖。与手动课程完全相同的安排只保留一份。"
+                    else "当前课表将全部替换，手动添加或修改的课程也会被覆盖。")
+                if (review.ignored.isNotEmpty()) Text("覆盖会清空本学期的忽略记录，并导入全部课程。")
+                Hint("覆盖前将自动备份，可在课表设置中恢复。")
+                ConflictWarning(selected.conflicts)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { confirm(selected) }, enabled = !busy) {
+                Text("确认覆盖", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } })
+}
 
 @Composable
 internal fun LossWarning(loss: ScheduleLoss, review: MergeReview, local: Boolean, busy: Boolean, retry: () -> Unit) {

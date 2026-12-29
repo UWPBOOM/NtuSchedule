@@ -61,9 +61,9 @@ private fun NavGraphBuilder.page(route: String, content: @Composable (NavBackSta
 @Composable
 internal fun ScheduleNavigation(nav: NavHostController) {
     val repo = LocalRepo.current
-    val scope = rememberCoroutineScope()
     val profileId = LocalSchedule.current.current.id
-    val undo = remember(profileId) { SnackbarHostState() }
+    val scope = key(profileId) { rememberCoroutineScope() }
+    val notices = remember(profileId) { SnackbarHostState() }
     val reduced = LocalSchedule.current.options.reduceMotion
     val travel = with(LocalDensity.current) { 36.dp.roundToPx() }
     val motion = MaterialTheme.motionScheme
@@ -120,14 +120,15 @@ internal fun ScheduleNavigation(nav: NavHostController) {
             ProfileSettingsScreen(id, back, { go("layout/$id") }, { go("bells/$id") })
         }
         page("import") {
-            LoginScreen(back) { id, snapshot, message ->
+            LoginScreen(back) { id, notice ->
                 scope.launch {
-                    undo.currentSnackbarData?.dismiss()
-                    val action = undo.showSnackbar(message, "撤销", withDismissAction = true, duration = SnackbarDuration.Long)
-                    if (action == SnackbarResult.ActionPerformed) {
+                    notices.currentSnackbarData?.dismiss()
+                    val action = notices.showSnackbar(notice)
+                    val snapshot = notice.snapshotId
+                    if (snapshot != null && action == SnackbarResult.ActionPerformed) {
                         repo.write {
-                            repo.dao.restoreSnapshot(id, snapshot)
-                            scope.launch { undo.showSnackbar("已撤销本次课表更新") }
+                            val count = repo.dao.restoreSnapshot(id, snapshot)
+                            scope.launch { notices.showSnackbar(ImportNotice("已撤销本次课表更新", "已恢复 $count 条课程记录")) }
                         }
                     }
                 }
@@ -136,6 +137,6 @@ internal fun ScheduleNavigation(nav: NavHostController) {
     }
     val current by nav.currentBackStackEntryAsState()
     if (current?.destination?.route == "schedule") Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-        SnackbarHost(undo, Modifier.align(Alignment.BottomCenter))
-    } else LaunchedEffect(current) { undo.currentSnackbarData?.dismiss() }
+        ImportNoticeHost(notices, Modifier.align(Alignment.BottomCenter))
+    } else LaunchedEffect(current) { notices.currentSnackbarData?.dismiss() }
 }

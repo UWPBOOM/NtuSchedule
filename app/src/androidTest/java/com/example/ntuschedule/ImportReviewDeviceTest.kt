@@ -1,7 +1,9 @@
 package com.example.ntuschedule
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -24,6 +26,39 @@ class ImportReviewDeviceTest {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test fun courseListAnimatesInBothDirections() {
+        val incoming = ParsedSchedule(listOf(old, old.copy(name = "实验课")))
+        compose.setContent {
+            NtuScheduleTheme(0) {
+                Column {
+                    ImportCourseList(incoming, collapsible = true, reduceMotion = false)
+                    Text("底部操作")
+                }
+            }
+        }
+        fun bottom() = compose.onNodeWithText("底部操作").fetchSemanticsNode().positionInRoot.y
+        val closed = bottom()
+        compose.onNodeWithText(old.name).assertDoesNotExist()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithText("查看全部课程").performClick()
+            compose.mainClock.advanceTimeBy(80)
+            val expanding = bottom()
+            compose.mainClock.advanceTimeBy(900)
+            val open = bottom()
+            assertTrue("Expand: $closed, $expanding, $open", expanding > closed && expanding < open)
+            compose.onNodeWithText(old.name).assertIsDisplayed()
+            compose.onNodeWithText("收起全部课程").performClick()
+            compose.mainClock.advanceTimeBy(64)
+            val closing = bottom()
+            assertTrue("Collapse: $open, $closing, $closed", closing < open && closing > closed)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithText(old.name).assertDoesNotExist()
+        assertEquals(closed, bottom(), 1f)
     }
 
     @Test fun reductionProtectionIsOnUntilUserExplicitlyAcceptsRemoval() {

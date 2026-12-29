@@ -12,6 +12,25 @@ class ImportReviewTest {
         reviewImport(before, ParsedSchedule(rows), hidden.map { IgnoredCourse(1L, target.id, 2026, 3, it) },
             start, start, emptyList(), true)
 
+    @Test fun optionalManualCoursesAreDeduplicatedAndIncludedInConflictPreviewOnlyForTheSameTerm() {
+        val manual = math.copy(id = 2, name = "自习", source = MANUAL, dayOfWeek = 3)
+        val before = listOf(math, manual)
+        val moved = math.copy(dayOfWeek = 3)
+        val review = check(before, listOf(moved))
+        assertEquals(1, review.overwrite.count)
+        assertTrue(review.overwrite.conflicts.isEmpty())
+        val kept = requireNotNull(review.keepingManual)
+        assertEquals(1, kept.manualCount)
+        assertEquals(2, kept.count)
+        assertTrue(kept.conflicts.single().summary.contains("自习"))
+        val duplicate = manual.copy(source = null, id = 0, weeks = "2,1,4,3", colorIndex = 0)
+        val same = check(before, listOf(math, duplicate, duplicate))
+        assertEquals(2, same.keepingManual?.count)
+        assertTrue(requireNotNull(same.keepingManual).conflicts.isEmpty())
+        assertNull(reviewImport(before, ParsedSchedule(listOf(moved)), emptyList(),
+            start, start.plusMonths(6), emptyList(), false).keepingManual)
+    }
+
     @Test fun incompleteResultPreservesAllSchoolRowsAtConfirmation() {
         val old = (1..17).map { math.copy(id = it, name = "课程$it") }
         val audit = check(old, listOf(old.first()))

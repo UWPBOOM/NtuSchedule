@@ -55,7 +55,7 @@ internal class ImportDraft : ViewModel() {
 fun LoginScreen(back: () -> Unit) = LoginScreen(back, null)
 
 @Composable
-internal fun LoginScreen(back: () -> Unit, onUpdated: ((String, Long, String) -> Unit)?) {
+internal fun LoginScreen(back: () -> Unit, onFinished: ((String, ImportNotice) -> Unit)?) {
     val data = LocalSchedule.current
     val repo = LocalRepo.current
     val context = LocalContext.current
@@ -111,8 +111,24 @@ internal fun LoginScreen(back: () -> Unit, onUpdated: ((String, Long, String) ->
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) parse("本地文件", local = true) { readLocalFile(context, uri) }
     }
+    fun finish(notice: ImportNotice) {
+        preview = null
+        back()
+        onFinished?.invoke(data.current.id, notice)
+    }
+    fun keepCurrent() {
+        if (busy) return
+        val courses = data.calendar.courses
+        val manual = courses.count { it.source == MANUAL }
+        val detail = when {
+            courses.isEmpty() -> "本学期的忽略设置未变"
+            manual > 0 -> "共 ${courses.size} 条，含 $manual 条手动课程"
+            else -> "共 ${courses.size} 条课程记录"
+        }
+        finish(ImportNotice("已保留当前课表", detail))
+    }
     fun save(result: ParsedSchedule, checked: ImportReview, merge: ScheduleMerge? = null,
-             accepted: Set<Int> = emptySet(), keepMissing: Boolean = false) {
+             accepted: Set<Int> = emptySet(), keepMissing: Boolean = false, overwrite: OverwriteReview = checked.overwrite) {
         val monday = start ?: return
         if (busy || !result.canReplace || monday.pickerDate() !in term) return
         busy = true
@@ -120,13 +136,16 @@ internal fun LoginScreen(back: () -> Unit, onUpdated: ((String, Long, String) ->
         scope.launch {
             try {
                 val (count, snapshotId) = if (merge == null) repo.dao.importSchedule(id, result, monday, data.current,
-                    data.calendar.courses, checked.ignored, data.calendar.term.start.pickerMillis())
+                    data.calendar.courses, checked.ignored, data.calendar.term.start.pickerMillis(), keepManual = overwrite.manualCount > 0)
                     else repo.dao.mergeSchedule(merge, accepted, monday, keepMissing, checked.ignored)
-                val message = if (merge == null) "已导入 $count 条课程记录" else "更新完成，共 $count 条课程记录"
-                preview = null
-                back()
-                if (snapshotId != null && onUpdated != null) onUpdated(id, snapshotId, message)
-                else Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                val message = when {
+                    merge != null -> "课表已更新"
+                    data.calendar.courses.isNotEmpty() || checked.ignored.isNotEmpty() -> "已覆盖当前课表"
+                    else -> "课表已导入"
+                }
+                val detail = if (overwrite.manualCount > 0) "共 $count 条，保留 ${overwrite.manualCount} 条手动课程"
+                    else "共 $count 条课程记录"
+                finish(ImportNotice(message, detail, snapshotId))
             } catch (_: StaleSchedule) {
                 error = "课表已发生变化，请重新核对后再更新。"
             } catch (e: CancellationException) {
@@ -241,8 +260,8 @@ internal fun LoginScreen(back: () -> Unit, onUpdated: ((String, Long, String) ->
             val empty = calendar.courses.isEmpty() && audit?.ignored.isNullOrEmpty()
             val canSave = !busy && result.canReplace && monday != null && monday in term && audit != null
             val smart = !empty && result.canReplace && sameTerm && monday != null && monday in term && audit != null
-            var all by rememberSaveable(result) { mutableStateOf(false) }
-            if (audit == null && monday != null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            val checking = audit == null && monday != null
+            if (checking) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (smart) {
                 val skipped = result.courses.sumOf { it.weekNumbers().size } - audit.filtered.courses.sumOf { it.weekNumbers().size }
                 if (skipped > 0) Hint("按本学期的忽略设置跳过 $skipped 次课。可在课表设置中取消忽略。")
@@ -258,32 +277,19 @@ internal fun LoginScreen(back: () -> Unit, onUpdated: ((String, Long, String) ->
                 val protect = audit.loss != null && review.protect
                 if (audit.filtered.canReplace) {
                     MergePreview(data.current, calendar, audit.filtered, monday, busy, review, moves, protect) { plan, accepted ->
-                        save(result, audit, plan, accepted, protect)
+                        if (plan.needsUpdate(monday)) save(result, audit, plan, accepted, protect)
+                        else keepCurrent()
                     }
-                } else Hint("过滤已忽略的记录后没有可导入的排课。原课表将保留。")
-                TextButton(onClick = { all = !all }) {
-                    Text(if (all) "收起全部课程" else "查看全部课程")
+                } else {
+                    Hint("过滤已忽略的记录后没有可导入的排课。原课表将保留。")
+                    ActionButton("保留当前课表", Icons.Rounded.Check, !busy, ::keepCurrent)
                 }
             } else if (!empty && !sameTerm) {
                 Text("与当前课表的学期不一致，无法智能合并。建议新建课表后再导入。",
                     color = MaterialTheme.colorScheme.error)
             }
-            if (empty && audit != null) ConflictWarning(audit.overwriteConflicts)
-            if (!smart || all) {
-                androidx.compose.foundation.lazy.LazyColumn(
-                    Modifier.fillMaxWidth().heightIn(max = 290.dp)
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(20.dp)),
-                    contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(result.courses.size) { index ->
-                        val c = result.courses[index]
-                        Column {
-                            Text(c.title, fontWeight = FontWeight.SemiBold)
-                            Hint(c.summary())
-                        }
-                    }
-                }
-            }
+            if (empty && audit != null) ConflictWarning(audit.overwrite.conflicts)
+            if (!checking) ImportCourseList(result, smart, data.options.reduceMotion)
             if (empty) ActionButton("确认导入", Icons.Rounded.Check, canSave) { audit?.let { save(result, it) } }
             else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton({ preview = null }, enabled = !busy) { Text("取消导入") }
@@ -292,24 +298,12 @@ internal fun LoginScreen(back: () -> Unit, onUpdated: ((String, Long, String) ->
                 }
             }
         }
-        val overwrite = checked
-        if (confirmOverwrite && overwrite != null) AlertDialog(onDismissRequest = { confirmOverwrite = false },
-            title = { Text("覆盖当前课表？") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    overwrite.loss?.let { Text(it.summary, color = MaterialTheme.colorScheme.error) }
-                    Text("「${data.current.name}」现有的 ${calendar.courses.size} 条课程记录将全部替换为本次导入的 ${result.courses.size} 条。手动添加或修改的课程也会被覆盖。")
-                    if (overwrite.ignored.isNotEmpty()) Text("覆盖会清空本学期的忽略记录，并导入全部课程。")
-                    Hint("覆盖前将自动备份，可在课表设置中恢复。")
-                    ConflictWarning(overwrite.overwriteConflicts)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { confirmOverwrite = false; save(result, overwrite) }, enabled = !busy) {
-                    Text("确认覆盖", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmOverwrite = false }) { Text("取消") } })
+        if (confirmOverwrite) checked?.let { audit ->
+            OverwriteDialog(data.current.name, calendar.courses.size, audit, busy, { confirmOverwrite = false }) { selected ->
+                confirmOverwrite = false
+                save(result, audit, overwrite = selected)
+            }
+        }
     }
     if (datePicker) CalendarDialog("${term.yearLabel} ${term.semesterLabel}第一周的周一",
         start?.pickerDate() ?: term.pickerMonth, mondayOnly = true, allowed = { it in term },
