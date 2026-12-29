@@ -2,52 +2,48 @@
 
 **本项目全程由 ChatGPT 6.3 Astra 构建。**
 
-为南通大学学生设计的非官方 Android 课程表。导入教务课表，离线查看日程和周表，在 **EasierNTU** 侧栏查考试、找空闲教室、看宿舍电量。
+NTU 课程表是一款面向南通大学学生的非官方 Android 应用。支持从教务系统导入课表、离线查看日程与周表，并通过 **EasierNTU** 查询考试安排、空闲教室和宿舍剩余电量。
+
+**安装包大小**　3.03 MB（2.3.4 正式版）　·　**系统要求**　Android 8.0 及以上
 
 **[下载 2.3.4 正式版 APK](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.3.4/NTU-Schedule-2.3.4.apk)**　·　[对应源码](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.3.4/NTU-Schedule-2.3.4-source.zip)　·　[最新发布](https://github.com/UWPBOOM/NtuSchedule/releases/latest)　·　[使用指南](docs/USAGE.md)　·　[更新日志](CHANGELOG.md)　·　[隐私说明](PRIVACY.md)
 
-如果遇到 Bug 或有改进建议，欢迎通过 **QQ 2451177632** 向我反馈。
+如需反馈问题或提出建议，请通过 **QQ 2451177632** 联系开发者。
 
-## 约 3 MB 的 APK，装下课表和校园服务
-
-出门前看一眼 **日程**，就知道下节课几点开始、在哪间教室。上课后，倒计时会切换为课程进度。想连着自习两节课，先在 **周表** 找个空档，再点 **☰ → 空闲教室** 按时段查询。
+## 界面与交互
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png">
-    <img width="32%" src="docs/screenshots/agenda.png" alt="日程顶部显示正在上的课、教室和进度，下方按时间列出当天课程">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark-week.png">
-    <img width="32%" src="docs/screenshots/week.png" alt="周表用不同颜色区分课程，高亮今天并标出当前时间">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/drawer-dark.png">
-    <img width="31%" src="docs/screenshots/drawer.png" alt="EasierNTU 侧栏的校园插画和考试安排、空闲教室、宿舍电量入口">
-  </picture>
+  <img width="100%" src="docs/preview/schedule.webp" alt="从左至右依次演示日程滑动与日期联动、周表课程展开与中途返回、深色模式下的侧栏和课程详情">
 </p>
 
-**[配色与布局](docs/USAGE.md#调出自己喜欢的周表)**　喜欢清爽的周表，可以只留课程简称和教室号，用[彩色侧边条](docs/screenshots/styled-week.png)区分课程。也可以换成填色或描边，搭配自己的壁纸。调好字号、间距和圆角后，还能保存多套布局。切到深色模式，侧栏的校园插画也会换成[夜景](docs/screenshots/drawer-dark.png)。
+左右滑动日程时，日期高亮随手势移动，课程卡片依次呈现。上课期间，星球插画中的卫星沿轨道移动，位置反映当前课程进度，课间暂停。
 
-**流畅的卡片动效**　轻点一门课，详情沿着卡片原有的圆角和描边展开。中途按返回，卡片也会从当前位置平滑收回。想改用淡入淡出，可以打开 **设置 → 日程与操作 → 减少动态效果**。
+[下载竖屏演示（MP4，约 34 秒）](docs/preview/ntu-schedule-2.3.4.mp4?raw=true)　·　[配色与布局设置](docs/USAGE.md#调出自己喜欢的周表)
+
+### 课程卡片
+
+点击课程后，详情从原卡片的位置平滑展开。圆角随卡片尺寸变化，侧边条和描边沿边缘淡出，详情文字等比例缩放。展开过程中返回，卡片会从当前位置收回。
 
 <p align="center">
-  <img width="480" src="docs/screenshots/week-card-comparison.gif" alt="四倍慢放对比，左侧旧版点击时闪出色块，右侧新版从高等数学卡片的原有描边和圆角展开">
+  <img width="100%" src="docs/preview/course-cards.webp" alt="同一门高等数学课程在填色、侧边条和描边三种样式下同步展开和收回">
   <br>
-  <sub>周表卡片展开对比 · 四倍慢放 · 右侧为 <a href="https://github.com/UWPBOOM/NtuSchedule/releases/tag/v2.3.4">2.3.4 正式版</a>（2026-12-30）</sub>
+  <sub>从左至右为填色、侧边条和描边。动图使用 <a href="https://github.com/UWPBOOM/NtuSchedule/releases/tag/v2.3.4">2.3.4 正式版</a>的示例课表录制，部分动作已放慢。</sub>
 </p>
 
-## 常用功能
+在 **设置 → 日程与操作** 中开启 **减少动态效果**，可将课程详情的展开与收回改为淡入淡出。
 
-| 功能 | 可以做什么 |
+## 主要功能
+
+| 功能 | 说明 |
 | --- | --- |
-| 多份课表 | 分学期管理课程，单独设置开学日期、作息和调休，支持单双周和整周实践 |
-| [智能更新](docs/USAGE.md#智能更新课表) | 先[核对调课、缺失课程和时间冲突](docs/USAGE.md#核对调课与缺失课程)，确认后再更新，保留手动课程、个人修改和配色 |
+| 课表管理 | 按学期管理多份课表，分别设置开学日期、作息和调休，支持单双周排课和整周实践 |
+| [外观设置](docs/USAGE.md#调出自己喜欢的周表) | 自定义主题色、壁纸、字号和卡片布局，支持深色模式、整周预览和多套预设 |
+| [智能更新](docs/USAGE.md#智能更新课表) | 更新前可[核对调课、缺失课程和时间冲突](docs/USAGE.md#核对调课与缺失课程)，更新后保留手动添加的课程、个人修改和配色 |
 | [撤销与恢复](docs/USAGE.md#撤销更新与管理忽略记录) | 更新或覆盖后可直接撤销，每份课表在本机保留最近 3 份快照 |
-| [考试安排](docs/USAGE.md#考试安排与倒计时) | 查看各科考场和座号，下一场考试置顶倒计时。同一教务会话内可离线查看缓存 |
-| [空闲教室](docs/USAGE.md#空闲教室) | 按校区和连续节次查询，再按楼号、教室名或座位数筛选，实际开放以现场为准 |
-| [宿舍电量](docs/USAGE.md#宿舍电量) | 查剩余电量、最近七次读数和历史记录，功能移植自 [NTU EcoCheck](https://github.com/UWPBOOM/NTU_EcoCheck) |
-| [分享与备份](docs/USAGE.md#分享与导出) | 导出 JSON 课表备份用于[换机恢复](docs/USAGE.md#在设备之间迁移)，也可单独分享 APK，安装包不含个人课表 |
+| [考试安排](docs/USAGE.md#考试安排与倒计时) | 显示下一场考试的倒计时、考场和座号，同一教务会话内可离线查看已缓存的安排 |
+| [空闲教室](docs/USAGE.md#空闲教室) | 按校区和连续节次查询，支持按楼号、教室名称或座位数筛选，实际开放情况以现场为准 |
+| [宿舍电量](docs/USAGE.md#宿舍电量) | 查询剩余电量、最近七次读数和历史记录。该功能移植自 [NTU EcoCheck](https://github.com/UWPBOOM/NTU_EcoCheck) |
+| [分享与备份](docs/USAGE.md#分享与导出) | 导出 JSON 课表备份，支持[跨设备恢复](docs/USAGE.md#在设备之间迁移)。单独分享 APK 时不包含个人课表 |
 
 ## 安装与升级
 
@@ -62,7 +58,7 @@
 
 ## 开始使用
 
-需要 **Android 8.0 或更高版本**。安装 APK 后，点 **体验示例课表** 就能试用，无需登录，也不会写入个人课表。
+安装 APK 后，可选择 **体验示例课表**。试用无需登录，示例数据不会写入个人课表。
 
 1. 点 **导入课表**，核对学年、学期和第一周的周一。
 2. 在学校页面完成统一身份认证和多因子验证。应用会尝试查询所选学期。
