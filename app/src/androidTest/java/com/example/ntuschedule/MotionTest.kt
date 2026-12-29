@@ -5,12 +5,16 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
@@ -80,9 +84,9 @@ class MotionTest {
                     val bounds = row.fetchSemanticsNode().boundsInRoot
                     row.performClick()
                     compose.onNodeWithText("实践课程，时间待定").assertIsDisplayed()
-                    val origin = compose.runOnIdle { requireNotNull(hit.value?.agenda) }
-                    assertEquals(background, origin.color)
-                    assertEquals(groupShape(index, count), origin.shape)
+                    val origin = compose.runOnIdle { requireNotNull(hit.value?.origin) }
+                    assertEquals(background, origin.surface.color)
+                    assertEquals(groupShape(index, count), origin.surface.shape)
                     assertEquals(bounds.height, origin.bounds.height, 1f)
                     assertTrue(origin.lifted)
                     if (grid) compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -93,6 +97,104 @@ class MotionTest {
                 }
             }
         }
+    }
+
+    private fun weekWithDetails(grid: Modifier = Modifier, schedule: () -> ScheduleData): State<CourseHit?> {
+        val app = compose.activity.application as ScheduleApp
+        val hit = mutableStateOf<CourseHit?>(null)
+        compose.setContent {
+            val data = schedule()
+            NtuScheduleTheme(0, data.options) {
+                CompositionLocalProvider(LocalRepo provides app.repo, LocalSchedule provides data) {
+                    Surface {
+                        Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                            Box(grid) { WeekGrid(data.calendar, 1, date.atTime(12, 30)) { hit.value = it } }
+                            hit.value?.let { CourseDetails(it, false, onClose = { hit.value = null }, onEdit = {}) }
+                        }
+                    }
+                }
+            }
+        }
+        return hit
+    }
+
+    @Test fun weeklyCardKeepsItsPixelsWhenDetailsTakeOverAndWhenTheyReturn() {
+        val base = schedule(ViewOptions(night = 2))
+        val styles = listOf(
+            GridLayout.outline.copy(radius = 26, width = 70, opacity = 46),
+            GridLayout.clear.copy(radius = 8, opacity = 70),
+            GridLayout(radius = 0)
+        )
+        val style = mutableStateOf(styles.first())
+        val hit = weekWithDetails { base.preview(base.current.id, style.value) }
+        val cell = compose.onNodeWithContentDescription("排版实践", substring = true)
+        for (layout in styles) {
+            compose.runOnIdle { style.value = layout }
+            val bounds = cell.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val width = bounds.width.toInt()
+            val height = bounds.height.toInt()
+            fun pixels() = IntArray(width * height).also {
+                compose.onRoot().captureToImage().readPixels(it, bounds.left.toInt(), bounds.top.toInt(), width, height)
+            }
+            val before = pixels()
+            val clock = compose.mainClock
+            clock.autoAdvance = false
+            try {
+                // Bypass the platform ripple so the handoff frame can be compared to the resting card.
+                cell.performSemanticsAction(SemanticsActions.OnClick)
+                val origin = compose.runOnUiThread { requireNotNull(hit.value).origin }
+                repeat(5) { if (!origin.lifted) clock.advanceTimeByFrame() }
+                assertTrue(origin.lifted)
+                assertEquals(RoundedCornerShape(layout.radius.dp), origin.surface.shape)
+                assertEquals(layout.opacity / 100f, origin.surface.color.alpha, .005f)
+                assertEquals(layout.cardStyle == 2, origin.surface.border != null)
+                assertEquals(layout.cardStyle == 1, origin.surface.stripe != null)
+                val handoff = pixels()
+                val changed = before.indices.count { before[it] != handoff[it] }
+                // Allow subpixel antialiasing at the perimeter, but no lost text or new fill.
+                assertTrue("Style ${layout.cardStyle} changed $changed of ${before.size} pixels",
+                    changed < before.size * .02f)
+                clock.advanceTimeBy(if (layout.cardStyle == 1) 112 else 550)
+                compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+                clock.advanceTimeBy(550)
+                assertFalse(origin.lifted)
+                assertNull(hit.value)
+                assertArrayEquals(before, pixels())
+            } finally {
+                clock.autoAdvance = true
+            }
+        }
+    }
+
+    @Test fun partiallyScrolledConflictKeepsItsFullShapeAndBothCourses() {
+        val base = schedule()
+        val first = base.all.single().copy(id = 1)
+        val data = ScheduleData(base.profiles, listOf(first, first.copy(id = 2, name = "设计基础")),
+            mutablePreferencesOf(Prefs.start to date.monday().pickerMillis(), Prefs.layout to GridLayout.outline.encode()))
+        val hit = weekWithDetails(Modifier.height(260.dp)) { data }
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 45f) }
+        compose.onNodeWithContentDescription("共2门课程冲突", substring = true).performTouchInput { click() }
+        compose.onNodeWithText("2 门课程时间冲突").assertIsDisplayed()
+        compose.onNodeWithText("设计基础").assertExists()
+        val selected = compose.runOnIdle { requireNotNull(hit.value) }
+        assertEquals(2, selected.group.allCourses.size)
+        assertTrue(selected.origin.fullBounds.top < selected.origin.bounds.top)
+        assertTrue(selected.origin.lifted)
+        compose.onNodeWithContentDescription("关闭详情").performClick()
+        compose.waitForIdle()
+        assertFalse(selected.origin.lifted)
+    }
+
+    @Test fun reducedMotionFadesDetailsWithoutMovingTheWeeklyCell() {
+        val data = schedule(ViewOptions(reduceMotion = true))
+        val hit = weekWithDetails { data }
+        val cell = compose.onNodeWithContentDescription("排版实践", substring = true)
+        cell.performClick()
+        compose.onNodeWithText("课程详情").assertIsDisplayed()
+        assertFalse(compose.runOnIdle { requireNotNull(hit.value).origin.lifted })
+        compose.onNodeWithContentDescription("关闭详情").performClick()
+        compose.onNodeWithText("课程详情").assertDoesNotExist()
+        cell.assertIsDisplayed()
     }
 
     @Test fun newCourseStartsEmptyAndEditsKeepSavedWeeks() {
@@ -193,19 +295,19 @@ class MotionTest {
         }
         compose.onNodeWithText("第一节课").performClick()
         compose.onNodeWithText("课程详情").assertIsDisplayed()
-        val focus = compose.runOnIdle { requireNotNull(hit.value?.agenda) }
-        assertEquals(RoundedCornerShape(32.dp), focus.shape)
-        assertEquals(primary, focus.color)
+        val focus = compose.runOnIdle { requireNotNull(hit.value?.origin) }
+        assertEquals(RoundedCornerShape(32.dp), focus.surface.shape)
+        assertEquals(primary, focus.surface.color)
         assertTrue(focus.lifted)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("课程详情").assertDoesNotExist()
         assertFalse(focus.lifted)
         compose.onAllNodesWithText("排版实践").onLast().performClick()
         compose.onNodeWithText("课程详情").assertIsDisplayed()
-        val card = compose.runOnIdle { requireNotNull(hit.value?.agenda) }
+        val card = compose.runOnIdle { requireNotNull(hit.value?.origin) }
         assertNotSame(focus, card)
-        assertEquals(RoundedCornerShape(37.dp), card.shape)
-        assertEquals(.63f, card.color.alpha, .005f)
+        assertEquals(RoundedCornerShape(37.dp), card.surface.shape)
+        assertEquals(.63f, card.surface.color.alpha, .005f)
         assertTrue(card.lifted)
         compose.onNodeWithContentDescription("关闭详情").performClick()
         compose.onNodeWithText("课程详情").assertDoesNotExist()

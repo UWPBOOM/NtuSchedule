@@ -4,11 +4,21 @@
 
 为南通大学学生设计的非官方 Android 课程表。导入教务课表，离线查看日程和周表，在 **EasierNTU** 侧栏查考试、找空闲教室、看宿舍电量。
 
-**[下载 2.3.3 正式版 APK](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.3.3/NTU-Schedule-2.3.3.apk)**　·　[对应源码](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.3.3/NTU-Schedule-2.3.3-source.zip)　·　[最新发布](https://github.com/UWPBOOM/NtuSchedule/releases/latest)　·　[使用指南](docs/USAGE.md)　·　[更新日志](CHANGELOG.md)　·　[隐私说明](PRIVACY.md)
+**[下载 2.3.4 正式版 APK](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.3.4/NTU-Schedule-2.3.4.apk)**　·　[对应源码](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.3.4/NTU-Schedule-2.3.4-source.zip)　·　[最新发布](https://github.com/UWPBOOM/NtuSchedule/releases/latest)　·　[使用指南](docs/USAGE.md)　·　[更新日志](CHANGELOG.md)　·　[隐私说明](PRIVACY.md)
 
 如果遇到 Bug 或有改进建议，欢迎通过 **QQ 2451177632** 向我反馈。
 
-## [2.3.3 正式版](https://github.com/UWPBOOM/NtuSchedule/releases/tag/v2.3.3) · 2026-12-29
+## [2.3.4 正式版](https://github.com/UWPBOOM/NtuSchedule/releases/tag/v2.3.4) · 2026-12-30
+
+**点开周表课程，详情从原卡片平滑展开。** 填色、侧边条和描边都沿用你设置的圆角、底色和透明度。课程名逐渐淡出，描边和侧边条跟着卡片边缘移动。关闭详情时，卡片沿原路收回。
+
+<p align="center">
+  <img width="640" src="docs/screenshots/week-card-comparison.gif" alt="四倍慢放对比，左侧旧版点击后闪出色块，右侧新版从高等数学卡片的原有描边和圆角展开">
+</p>
+
+可在 **设置 → 课程格子与周表 → 布局** 调整卡片风格。想用淡入淡出切换详情，可在 **设置 → 日程与操作** 打开 **减少动态效果**。[周表设置指南](docs/USAGE.md#调出自己喜欢的周表)
+
+## 课表与应用更新
 
 **重新导入课表，自己加的课也能留下。** 同一学期再次导入时，如果课程安排和开学日期都没变，点 **保留当前课表** 就能回到首页。想用教务课表重置个人修改，也可以点 **覆盖当前课表**，在确认框里打开 **保留手动课程**，再核对总数和新增的时间冲突。
 
@@ -19,8 +29,6 @@
 </p>
 
 **查看全部课程** 支持平滑展开和收起。导入结果会显示在首页底部，更新或覆盖后可直接点 **撤销**。[深色模式示例](docs/screenshots/import-result-dark.png) · [导入与覆盖说明](docs/USAGE.md#智能更新课表)
-
-## 课表与应用更新
 
 - **[核对课表变化](docs/USAGE.md#核对调课与缺失课程)**　按周处理分段调课，同名课程无法确定对应关系时可手动选择。更新前提示新增的时间冲突，课表数据异常时默认保留缺失课程。
 - **[撤销与忽略](docs/USAGE.md#撤销更新与管理忽略记录)**　更新或覆盖后可在首页点 **撤销**。每份课表在本机保留最近 3 份快照，可从 **课表设置 → 更新记录** 恢复。删除教务课程时，可选择本学期不再导入这条记录。
@@ -52,7 +60,7 @@
 ## 安装与升级
 
 > [!IMPORTANT]
-> **已安装 2.0.5 至 2.3.2 正式版的同学可直接覆盖安装**，无需卸载或重新导入课表。从 2.2.0 或更早版本升级时，会清理无法确认归属的旧考试缓存，请在 **☰ → 考试安排** 重新查询。
+> **已安装 2.0.5 至 2.3.3 正式版的同学可直接覆盖安装**，无需卸载或重新导入课表。从 2.2.0 或更早版本升级时，会清理无法确认归属的旧考试缓存，请在 **☰ → 考试安排** 重新查询。
 >
 > **从 1.x 升级前，请先保存手动课程、调休和个人设置。** 2.0.5 启用了新签名，无法覆盖安装旧正式版。卸载旧版会清除本机应用数据。请先截图或记录重要内容，再卸载、安装新版并重新导入课表。
 >
@@ -100,7 +108,7 @@
 
 ## 下载校验与开发
 
-- 安装包为 `NTU-Schedule-2.3.3.apk`，正式包名为 `com.example.ntuschedule`。可使用 [SHA256SUMS.txt](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.3.3/SHA256SUMS.txt) 核对下载文件。
+- 安装包为 `NTU-Schedule-2.3.4.apk`，正式包名为 `com.example.ntuschedule`。可使用 [SHA256SUMS.txt](https://github.com/UWPBOOM/NtuSchedule/releases/download/v2.3.4/SHA256SUMS.txt) 核对下载文件。
 - 从 2.0.5 起，正式签名证书的 SHA-256 指纹为 `6cc000cae6f1f49dc9673ae678c94a35a81d374454c821be7b74c72f808cb61a`。
 - [构建和测试](docs/BUILD.md) · [反馈问题](https://github.com/UWPBOOM/NtuSchedule/issues/new) · [原始示例课表](docs/test-timetable.json) · [调整后的示例课表](docs/test-timetable-updated.json)
 

@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
@@ -57,7 +56,7 @@ internal fun rememberCourseEntrance(spec: AnimationSpec<Float>): State<Float> {
 }
 
 data class CourseHit(
-    val group: ConflictGroup, val date: LocalDate, val bounds: Rect, val agenda: AgendaOrigin? = null
+    val group: ConflictGroup, val date: LocalDate, val origin: CourseOrigin
 )
 
 private enum class Panel { PROFILES, ADD, WEEKS, EDIT, SHARE }

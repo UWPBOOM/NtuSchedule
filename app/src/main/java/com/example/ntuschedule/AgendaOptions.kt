@@ -15,8 +15,6 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -82,25 +80,18 @@ internal fun AgendaCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
         }
         val shape = RoundedCornerShape(radius.coerceAtLeast(0.dp))
-        val origin = if (open != null) rememberAgendaOrigin(bg, radius) else null
         val mark = options.showMarks || overlaps
         val narrow = LocalDensity.current.fontScale > 1.18f ||
             androidx.compose.ui.platform.LocalWindowInfo.current.containerDpSize.width < 370.dp
         val inset = if (!mark) 0.dp else if (narrow) 27.dp else 38.dp
         val centered = s.alignment == 1 && !narrow
         Box(Modifier.weight(1f)
-            .then(if (origin == null) Modifier.clip(shape).background(bg) else Modifier.agendaSurface(origin))
-            .then(if (s.cardStyle == 1) Modifier.drawBehind {
-                drawRect(ink.accent, size = Size(4.dp.toPx(), size.height))
-            } else Modifier)
-            .then(when {
-                active -> Modifier.border(2.dp, ink.accent, shape)
-                s.cardStyle == 2 -> Modifier.border(1.dp, ink.accent, shape)
-                else -> Modifier
-            })
-            .then(if (open == null || origin == null) Modifier else Modifier.pressable {
-                open(origin.hit(course, date))
-            })
+            .courseSurface(bg, shape, border = when {
+                active -> BorderStroke(2.dp, ink.accent)
+                s.cardStyle == 2 -> BorderStroke(1.dp, ink.accent)
+                else -> null
+            }, stripe = if (s.cardStyle == 1) BorderStroke(4.dp, ink.accent) else null,
+                open = if (open == null) null else { origin -> open(origin.hit(course, date)) })
             .heightIn(min = height.coerceAtLeast(48.dp))
             .padding(horizontal = if (narrow) 11.dp else 15.dp, vertical = if (s.height < 70) 6.dp else 11.dp),
             contentAlignment = BiasAlignment(0f, baseline.coerceIn(-1f, 1f))) {

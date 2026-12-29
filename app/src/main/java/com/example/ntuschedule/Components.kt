@@ -178,8 +178,9 @@ fun Modifier.pressable(onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val down by source.collectIsPressedAsState()
     val amount = animateFloatAsState(if (down) .965f else 1f, MaterialTheme.motionScheme.fastSpatialSpec())
-    return graphicsLayer { scaleX = amount.value; scaleY = amount.value }
-        .clickable(source, ripple(), role = Role.Button, onClick = onClick)
+    // Keep the ripple inside the full card outline while only the content responds to pressure.
+    return clickable(source, ripple(), role = Role.Button, onClick = onClick)
+        .graphicsLayer { scaleX = amount.value; scaleY = amount.value }
 }
 
 @Composable

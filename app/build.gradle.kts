@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.ntuschedule"
         minSdk = 26
         targetSdk = 37
-        versionCode = 19
-        versionName = "2.3.3"
+        versionCode = 20
+        versionName = "2.3.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {

@@ -12,13 +12,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -151,7 +147,6 @@ fun GridCard(
     val course = group.mainCourse
     val ink = ink(course.colorIndex, LocalSchedule.current.palette)
     val colors = MaterialTheme.colorScheme
-    val bounds = remember { mutableStateOf(Rect.Zero) }
     val motion = MaterialTheme.motionScheme
     val radius = if (open == null) animateDpAsState(style.radius.dp, motion.fastSpatialSpec()).value else style.radius.dp
     val shape = RoundedCornerShape(radius.coerceAtLeast(0.dp))
@@ -162,8 +157,7 @@ fun GridCard(
     }
     val paper = if (open == null) animateColorAsState(targetColor, motion.fastEffectsSpec()).value else targetColor
     val fill = if (open == null) animateFloatAsState(style.width / 100f, motion.fastSpatialSpec()).value else style.width / 100f
-    val accent = style.cardStyle == 1
-    val edge = if (style.cardStyle == 2) Modifier.border(1.dp, ink.accent, shape) else Modifier
+    val stripe = if (style.cardStyle == 1) BorderStroke(3.dp, ink.accent) else null
     val targetX = (style.align % 3 - 1).toFloat()
     val targetY = (style.align / 3 - 1).toFloat()
     val x = if (open == null) animateFloatAsState(targetX, motion.defaultSpatialSpec()).value else targetX
@@ -174,12 +168,15 @@ fun GridCard(
     Box(modifier, contentAlignment = Alignment.Center) {
         BoxWithConstraints(Modifier.fillMaxWidth(fill.coerceIn(.70f, 1f)).fillMaxHeight()
             .padding(vertical = (style.spacing / 2f).dp)
-            .onGloballyPositioned { bounds.value = it.boundsInRoot() }
-            .clip(shape).background(paper.copy(alpha = style.opacity / 100f)).then(edge)
             .then(if (open == null) Modifier else Modifier.semantics(mergeDescendants = true) {
                 contentDescription = "星期${date.dayLabel}，${course.periodLabel}，${course.title}，${course.room}" +
                     if (group.conflict) "，共${group.allCourses.size}门课程冲突" else ""
-            }.pressable { open(CourseHit(group, date, bounds.value)) }), contentAlignment = alignment) {
+            })
+            .courseSurface(paper.copy(alpha = style.opacity / 100f), shape,
+                border = if (style.cardStyle == 2) BorderStroke(1.dp, ink.accent) else null,
+                stripe = stripe,
+                open = if (open == null) null else { origin -> open(CourseHit(group, date, origin)) }
+            ), contentAlignment = alignment) {
             val font = if (style.autoFont) when { maxWidth < 38.dp -> 10; maxWidth < 48.dp -> 11; else -> 12 } else style.font
             val sub = if (style.autoFont) (font - 1).coerceAtMost(10) else style.detailFont
             val density = LocalDensity.current
@@ -188,7 +185,7 @@ fun GridCard(
             val corner = if (style.align % 3 != 1 && style.align / 3 != 1) style.radius.dp * .24f else 0.dp
             val inset = style.padding.dp.coerceAtLeast(corner).coerceAtMost(((maxHeight - line) / 2).coerceAtLeast(0.dp))
             val horizontal = inset.coerceAtMost(((maxWidth - line - 3.dp) / 2).coerceAtLeast(0.dp))
-            val extra = if (accent) 3.dp else 0.dp
+            val extra = stripe?.width ?: 0.dp
             val contentWidth = maxWidth - horizontal * 2 - extra
             val narrow = contentWidth < with(density) { sub.sp.toDp() } * 6
             val textSpacing = style.textSpacing.dp
@@ -204,7 +201,6 @@ fun GridCard(
                 .coerceAtLeast(if (budget >= line * 2) 2 else 1).coerceAtMost(style.titleLines)
             val title = if (maxLines > 1 && maxWidth - horizontal * 2 - extra < with(density) { font.sp.toDp() } * 4 &&
                 displayName.matches(fourCharacters)) displayName.take(2) + "\n" + displayName.takeLast(2) else displayName
-            if (accent) Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().width(3.dp).background(ink.accent))
             Column(Modifier.padding(start = horizontal + extra, end = horizontal, top = inset, bottom = inset),
                 horizontalAlignment = textEdge, verticalArrangement = Arrangement.spacedBy(textSpacing)) {
                 Text(title, fontSize = font.sp, lineHeight = (font + 3).sp,

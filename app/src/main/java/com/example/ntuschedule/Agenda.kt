@@ -5,6 +5,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Schedule
@@ -93,9 +94,8 @@ private fun FocusCard(
         if (freeDay) "留一点时间给自己" else "好好休息，明天见"
     } else "${bells.start(course, date)} – ${bells.end(course, date)}" + (if (compact) "\n" else "   ·   ") + course.room
     val colors = MaterialTheme.colorScheme
-    val origin = rememberAgendaOrigin(colors.primary, 32.dp)
-    Box(Modifier.fillMaxWidth().agendaSurface(origin)
-        .then(if (course != null) Modifier.pressable { open(origin.hit(course, date)) } else Modifier)) {
+    Box(Modifier.fillMaxWidth().courseSurface(colors.primary, RoundedCornerShape(32.dp),
+        open = if (course == null) null else { origin -> open(origin.hit(course, date)) })) {
         OrbitArt(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).size(if (compact) 85.dp else 112.dp),
             free = course == null, progress = running?.fraction, phase = offset)
         Column(Modifier.fillMaxWidth().padding(start = 22.dp, top = 19.dp, bottom = 19.dp,
@@ -130,8 +130,9 @@ fun PracticeList(items: List<Course>, date: LocalDate, open: (CourseHit) -> Unit
     SectionTitle("本周实践 · 时间待定")
     val colors = MaterialTheme.colorScheme
     items.forEachIndexed { i, course ->
-        val origin = rememberAgendaOrigin(colors.surfaceContainerLowest, groupShape(i, items.size))
-        Box(Modifier.agendaSurface(origin).pressable { open(origin.hit(course, date)) }) {
+        Box(Modifier.courseSurface(colors.surfaceContainerLowest, groupShape(i, items.size)) {
+            open(it.hit(course, date))
+        }) {
             SettingRowContent(Icons.AutoMirrored.Rounded.Assignment, course.title, course.teacher) {
                 Icon(Icons.Rounded.ChevronRight, null, tint = colors.onSurfaceVariant)
             }
